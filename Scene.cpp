@@ -6,19 +6,25 @@ namespace
 }
 
 Scene::Scene(const std::string& name)
-    : name(name), cameraEye(0.0f, 0.0f, 1.75f), cameraFi(-PI / 2.0f), cameraAlpha(PI / 2.0f), moveSpeed(1.5f),
+    : name(name), skybox(nullptr), cameraEye(0.0f, 0.0f, 1.75f), cameraFi(-PI / 2.0f), cameraAlpha(PI / 2.0f), moveSpeed(1.5f),
     lightPosition(0.0f), lightColor(1.0f), lightAttenuation(1.0f, 0.0f, 0.0f), clearColor(0.035f, 0.045f, 0.08f), freeLook(false) {}
 
-DrawableObject& Scene::add(Model* model, ShaderProgram* program, TransformPtr transform)
+DrawableObject& Scene::add(Model* model, ShaderProgram* program, TransformPtr transform, Texture* texture)
 {
-    objects.emplace_back(model, program, std::move(transform));
+    objects.emplace_back(model, program, std::move(transform), texture);
     return objects.back();
 }
 
 void Scene::draw(float time) const
 {
+    if (skybox) skybox->draw();      // the sky is drawn first, without writing depth
     for (const DrawableObject& object : objects)
         object.draw(time);
+}
+
+void Scene::setSkybox(Skybox* newSkybox)
+{
+    skybox = newSkybox;
 }
 
 const std::string& Scene::getName() const

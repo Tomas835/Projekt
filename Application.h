@@ -1,8 +1,11 @@
 #pragma once
 #include "Camera.h"
+#include "CubemapTexture.h"
 #include "Model.h"
 #include "Scene.h"
 #include "ShaderProgram.h"
+#include "Skybox.h"
+#include "Texture.h"
 #include "Transform.h"
 #include <vector>
 
@@ -29,6 +32,7 @@ private:
     void updateTitle();
     void updateClock();
     void applyLight(const Scene& scene, float time);   // time is needed for the moving light (firefly)
+    void updateTour(float deltaTime);                  // automatic camera flight through the classroom (video)
 
     bool broken;
     GLFWwindow* window;
@@ -44,10 +48,21 @@ private:
     ShaderProgram* phongClipProgram;         // Phong with the highlight clipped on the far side (shininess = 1)
     ShaderProgram* nightMatteProgram;        // night forest, matte material (ground, bushes)
     ShaderProgram* nightTreeProgram;         // night forest, slightly shinier material (trees)
+    ShaderProgram* texturedProgram;          // texture only, without lighting
+    ShaderProgram* texturedPhongProgram;     // Phong, material color from the texture
+    ShaderProgram* skyboxProgram;            // cube map sky
     std::vector<ShaderProgram*> litPrograms; // all programs that use lighting (receive the light uniforms)
     std::vector<Model*> models;
+    std::vector<Texture*> textures;          // 2D textures (shared by the objects, owned by the Application)
+    CubemapTexture* skyboxTexture;
+    Skybox* skybox;
     std::vector<Scene*> scenes;
     int activeScene;
+    int classroomScene;               // index of the EB408 scene (U key; automatic tour is available only there)
+    int texturesScene;                // index of the texture scene (T key)
+
+    bool tourActive;                  // P key: automatic camera flight through the classroom
+    float tourTime;
 
     CompositePtr triangleTransform;
     bool translateFirst;

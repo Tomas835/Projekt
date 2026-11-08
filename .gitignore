@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# ZPG: OBJ models of the scene are part of the project (the *.obj rule above is meant for compiler output)
+!models/**/*.obj
+

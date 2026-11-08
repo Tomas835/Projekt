@@ -1,5 +1,6 @@
 #pragma once
 #include "DrawableObject.h"
+#include "Skybox.h"
 #include <glm/glm.hpp>
 #include <functional>
 #include <string>
@@ -10,8 +11,11 @@ class Scene
 public:
     explicit Scene(const std::string& name);
 
-    DrawableObject& add(Model* model, ShaderProgram* program, TransformPtr transform = nullptr);
-    void draw(float time) const;
+    DrawableObject& add(Model* model, ShaderProgram* program, TransformPtr transform = nullptr, Texture* texture = nullptr);
+    void draw(float time) const;   // skybox first (if the scene has one), then all objects
+
+    // Optional skybox (borrowed) - drawn behind everything else
+    void setSkybox(Skybox* newSkybox);
     const std::string& getName() const;
 
     void setCameraStart(const glm::vec3& eye, float fi, float alpha, float moveSpeed);
@@ -41,6 +45,7 @@ public:
 private:
     std::string name;
     std::vector<DrawableObject> objects;
+    Skybox* skybox;                                  // nullptr = no sky
 
     glm::vec3 cameraEye;
     float cameraFi;

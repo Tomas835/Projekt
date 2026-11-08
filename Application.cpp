@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "ObjLoader.h"
 #include "models/clock.h"
 #include "models/earth.h"
 #include "models/moon.h"
@@ -119,6 +120,23 @@ namespace
     {
         return new Model(vyl0034_logo, static_cast<int>(sizeof(vyl0034_logo) / sizeof(float)));
     }
+
+    // Horizontal square [-1, 1] x [-1, 1] in the plane y = 0 with the normal +Y and uv coordinates 0..tiles.
+    // uv > 1 together with GL_REPEAT repeats the texture (e.g. wooden boards on the ground).
+    Model* createTexturedPlane(float tiles)
+    {
+        const float t = tiles;
+        const float data[] = {
+            // position          normal            uv
+            -1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,
+             1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  t,    0.0f,
+             1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  t,    t,
+            -1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,
+             1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  t,    t,
+            -1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  0.0f, t,
+        };
+        return new Model(data, static_cast<int>(sizeof(data) / sizeof(float)), 8, -1, 3, 6);
+    }
 }
 
 namespace
@@ -145,15 +163,24 @@ Application::Application(bool b)
     : broken(b), window(nullptr), basicProgram(nullptr), redProgram(nullptr), clockProgram(nullptr),
     constantProgram(nullptr), lambertProgram(nullptr), phongProgram(nullptr), blinnProgram(nullptr),
     phongWrongNormalsProgram(nullptr), phongLeakProgram(nullptr), phongClipProgram(nullptr),
-    nightMatteProgram(nullptr), nightTreeProgram(nullptr), activeScene(0),
+    nightMatteProgram(nullptr), nightTreeProgram(nullptr),
+    texturedProgram(nullptr), texturedPhongProgram(nullptr), skyboxProgram(nullptr),
+    skyboxTexture(nullptr), skybox(nullptr), activeScene(0), classroomScene(-1), texturesScene(-1), tourActive(false), tourTime(0.0f),
     triangleTransform(nullptr), translateFirst(true),
     resizeCorrect(true), framebufferWidth(0), framebufferHeight(0),
-    lookActive(false), moveSpeed(1.5f), firstMouse(true), lastCursorX(0.0), lastCursorY(0.0), lastFrameTime(0.0) {}
+    lookActive(false), moveSpeed(1.5f), firstMouse(true), lastCursorX(0.0), lastCursorY(0.0), lastFrameTime(0.0) {
+}
 
 Application::~Application()
 {
     for (Scene* scene : scenes) delete scene;
     for (Model* model : models) delete model;
+    for (Texture* texture : textures) delete texture;
+    delete skybox;
+    delete skyboxTexture;
+    delete texturedProgram;
+    delete texturedPhongProgram;
+    delete skyboxProgram;
     delete basicProgram;
     delete redProgram;
     delete clockProgram;
@@ -198,7 +225,7 @@ void Application::initialization()
     std::printf("GLSL: %s\n", glGetString(GL_SHADING_LANGUAGE_VERSION));
 
     glEnable(GL_DEPTH_TEST);
-
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);   // filtering across the edges of the skybox faces (no visible seams)
 
     glfwSetWindowUserPointer(window, this);
     glfwSetCursorPosCallback(window, cursorPosCallback);
@@ -311,8 +338,17 @@ void Application::createShaders()
     camera.attach(nightMatteProgram);
     camera.attach(nightTreeProgram);
 
+    // Textures: texture only / Phong with the texture as the material color; skybox (cube map)
+    texturedProgram = new ShaderProgram("shaders/textured.vert", "shaders/textured.frag");
+    texturedPhongProgram = new ShaderProgram("shaders/textured.vert", "shaders/textured_phong.frag");
+    skyboxProgram = new ShaderProgram("shaders/skybox.vert", "shaders/skybox.frag");
+    camera.attach(texturedProgram);
+    camera.attach(texturedPhongProgram);
+    camera.attach(skyboxProgram);
+
     litPrograms = { constantProgram, lambertProgram, phongProgram, blinnProgram,
-        phongWrongNormalsProgram, phongLeakProgram, phongClipProgram, nightMatteProgram, nightTreeProgram };
+        phongWrongNormalsProgram, phongLeakProgram, phongClipProgram, nightMatteProgram, nightTreeProgram,
+        texturedPhongProgram };
 }
 
 namespace
@@ -325,8 +361,39 @@ namespace
         BUSH_DARK, BUSH_LIGHT,
         ROCKET, LIT_SPHERE, MERCURY, VENUS, MARS, JUPITER, LIGHT_MARKER,
         NIGHT_GROUND, NIGHT_CONIFER_DARK, NIGHT_CONIFER_LIGHT, NIGHT_ROUND_MID, NIGHT_ROUND_LIGHT,
-        NIGHT_BUSH_DARK, NIGHT_BUSH_LIGHT, FIREFLY
+        NIGHT_BUSH_DARK, NIGHT_BUSH_LIGHT, FIREFLY,
+        // textured models loaded from OBJ files
+        SHREK, FIONA, TOILET, WOOD_PLANE, SKYBOX_CUBE,
+        EB408_ROOM, DOOR, WHITEBOARD, CHAIR, TABLE
     };
+
+    enum TextureId
+    {
+        TEX_SHREK, TEX_FIONA, TEX_TOILET, TEX_WOOD,
+        TEX_EB408, TEX_DOOR, TEX_WHITEBOARD, TEX_CHAIR, TEX_TABLE
+    };
+
+    // Key points of the automatic tour through the classroom: camera position and the point it looks at.
+    struct TourKey { glm::vec3 eye; glm::vec3 target; };
+    const TourKey CLASSROOM_TOUR[] = {
+        { glm::vec3(3.2f, 1.75f, 7.0f), glm::vec3(-3.9f, 1.5f, 3.8f) },   // overview from the back corner
+        { glm::vec3(1.2f, 1.60f, 6.2f), glm::vec3(-3.9f, 1.6f, 3.8f) },   // walking to the board
+        { glm::vec3(-1.6f, 1.65f, 4.6f), glm::vec3(-3.9f, 1.6f, 3.8f) },   // the whiteboard in detail
+        { glm::vec3(-2.6f, 1.55f, 1.6f), glm::vec3(2.0f, 1.0f, 4.5f) },   // the classroom from the teacher's desk
+        { glm::vec3(-0.5f, 2.10f, 1.4f), glm::vec3(-2.95f, 1.2f, 7.6f) },  // the door
+        { glm::vec3(1.5f, 1.70f, 3.2f), glm::vec3(4.6f, 1.9f, 4.2f) },   // windows with the sky (skybox)
+        { glm::vec3(2.6f, 1.40f, 5.6f), glm::vec3(-1.0f, 0.8f, 3.0f) },   // over the student desks
+    };
+    constexpr int TOUR_KEY_COUNT = static_cast<int>(sizeof(CLASSROOM_TOUR) / sizeof(CLASSROOM_TOUR[0]));
+    constexpr float TOUR_SEGMENT_SECONDS = 5.0f;
+
+    // Catmull-Rom spline through the points p1, p2 (p0 and p3 are the neighbours), t in [0, 1]
+    glm::vec3 catmullRom(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, float t)
+    {
+        const float t2 = t * t, t3 = t2 * t;
+        return 0.5f * ((2.0f * p1) + (-p0 + p2) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2
+            + (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
+    }
 }
 
 void Application::createModels()
@@ -369,6 +436,36 @@ void Application::createModels()
     models.push_back(makeLitModel([] { return proc::bush(glm::vec3(0.12f, 0.42f, 0.14f)); }));        // NIGHT_BUSH_DARK
     models.push_back(makeLitModel([] { return proc::bush(glm::vec3(0.26f, 0.55f, 0.18f)); }));        // NIGHT_BUSH_LIGHT
     models.push_back(createLitSphere(glm::vec3(1.00f, 1.00f, 0.55f)));                                // FIREFLY (glowing ball)
+
+    // ---------------------------------------------------------------
+    // Textured models from OBJ files (position + normal + uv). The order must match the ModelId enum.
+    // The classroom models were exported from the .blend files on LMS (Blender Z-up -> OpenGL Y-up, meters).
+    // ---------------------------------------------------------------
+    models.push_back(ObjLoader::loadModel("models/shrek/shrek.obj"));          // SHREK
+    models.push_back(ObjLoader::loadModel("models/shrek/fiona.obj"));          // FIONA
+    models.push_back(ObjLoader::loadModel("models/shrek/toiled.obj"));         // TOILET (outhouse)
+    models.push_back(createTexturedPlane(8.0f));                               // WOOD_PLANE (texture repeated 8x)
+    models.push_back(ObjLoader::loadModel("models/skybox/skybox.obj"));        // SKYBOX_CUBE
+    models.push_back(ObjLoader::loadModel("models/eb408/eb408.obj"));          // EB408_ROOM
+    models.push_back(ObjLoader::loadModel("models/eb408/door.obj"));           // DOOR (door + frame)
+    models.push_back(ObjLoader::loadModel("models/eb408/whiteboard.obj"));     // WHITEBOARD
+    models.push_back(ObjLoader::loadModel("models/eb408/chair.obj"));          // CHAIR
+    models.push_back(ObjLoader::loadModel("models/eb408/table.obj"));          // TABLE
+
+    // Every model has its own texture; the order must match the TextureId enum.
+    textures.push_back(new Texture("models/shrek/shrek.png"));                 // TEX_SHREK
+    textures.push_back(new Texture("models/shrek/fiona.png"));                 // TEX_FIONA
+    textures.push_back(new Texture("models/shrek/toiled.jpg"));                // TEX_TOILET
+    textures.push_back(new Texture("models/textures/wooden_fence.jpg"));       // TEX_WOOD (repeat)
+    textures.push_back(new Texture("models/eb408/T_EB408.png"));               // TEX_EB408
+    textures.push_back(new Texture("models/eb408/T_door_basecolor.png"));      // TEX_DOOR
+    textures.push_back(new Texture("models/eb408/T_Whiteboard_ZPG.png"));      // TEX_WHITEBOARD (board with a ZPG topic)
+    textures.push_back(new Texture("models/eb408/T_OrangeChair_BaseColor.png")); // TEX_CHAIR
+    textures.push_back(new Texture("models/eb408/T_Table_BaseColor.png"));     // TEX_TABLE
+
+    // Skybox = cube map (6 images) + unit cube + its own shader
+    skyboxTexture = new CubemapTexture("models/skybox/cubemap", ".jpg");
+    skybox = new Skybox(models[SKYBOX_CUBE], skyboxProgram, skyboxTexture);
 }
 
 void Application::createScenes()
@@ -671,6 +768,104 @@ void Application::createScenes()
         std::make_shared<Scale>(0.06f)
         }));
     scenes.push_back(night);
+
+    // camera start given by its position and the point it looks at -> spherical angles fi, alpha
+    auto cameraStart = [](Scene* scene, const glm::vec3& eye, const glm::vec3& target, float speed) {
+        const glm::vec3 dir = glm::normalize(target - eye);
+        scene->setCameraStart(eye, std::atan2(dir.z, dir.x), std::acos(dir.y), speed);
+        };
+
+    // ---------------------------------------------------------------
+    // 11) Textures (T): Shrek, Fiona and the outhouse - several OBJ models, each with its own texture,
+    //     wooden ground with a repeated texture (uv > 1, GL_REPEAT) and a skybox (cube map) around the scene.
+    // ---------------------------------------------------------------
+    Scene* textured = new Scene("Textury - Shrek, Fiona a skybox");
+    textured->setFreeLook(true);
+    cameraStart(textured, glm::vec3(0.0f, 1.6f, 5.5f), glm::vec3(0.0f, 1.0f, 0.0f), 3.0f);
+    textured->setLight(glm::vec3(3.0f, 6.0f, 5.0f));
+    textured->setSkybox(skybox);
+    textured->add(models[WOOD_PLANE], texturedPhongProgram, makeComposite({ std::make_shared<Scale>(6.0f) }), textures[TEX_WOOD]);
+    textured->add(models[SHREK], texturedPhongProgram, placeY(-1.1f, 0.0f, 0.0f, 1.0f, 0.3f), textures[TEX_SHREK]);
+    textured->add(models[FIONA], texturedPhongProgram, placeY(1.0f, 0.0f, 0.2f, 1.0f, -0.3f), textures[TEX_FIONA]);
+    textured->add(models[TOILET], texturedPhongProgram, placeY(0.0f, 0.0f, -2.6f, 0.75f, 0.0f), textures[TEX_TOILET]);
+    // the same model + texture once more, rotating and drawn with the texture-only shader (no lighting)
+    textured->add(models[SHREK], texturedProgram, makeComposite({
+        std::make_shared<Translate>(glm::vec3(3.4f, 0.0f, -1.5f)),
+        std::make_shared<DynamicRotate>(axisY, 0.8f),
+        std::make_shared<Scale>(0.6f)
+        }), textures[TEX_SHREK]);
+    textured->add(models[SIGNATURE], basicProgram, placeY(-3.0f, 0.3f, 1.5f, 0.8f, 0.4f));
+    texturesScene = static_cast<int>(scenes.size());
+    scenes.push_back(textured);
+
+    // ---------------------------------------------------------------
+    // 12) Classroom EB408 (U): room + door + whiteboard (with a ZPG topic) + desks and chairs,
+    //     extra models: Shrek (teacher), Fiona, globe (Earth) on the teacher's desk, clock with the real time.
+    //     The room is 7.6 x 7.3 m, floor y = 0, ceiling ~3.1 m; windows are in the wall x = +3.7 (skybox behind them).
+    // ---------------------------------------------------------------
+    Scene* classroom = new Scene("Ucebna EB408");
+    classroom->setFreeLook(true);
+    cameraStart(classroom, CLASSROOM_TOUR[0].eye, CLASSROOM_TOUR[0].target, 2.0f);
+    classroom->setLight(glm::vec3(0.0f, 2.9f, 3.8f));                     // ceiling light in the middle of the room
+    classroom->setLightAttenuation(glm::vec3(1.0f, 0.05f, 0.02f));        // weak attenuation
+    classroom->setSkybox(skybox);                                          // visible through the windows
+    classroom->add(models[EB408_ROOM], texturedPhongProgram, nullptr, textures[TEX_EB408]);
+    // door into the opening in the back wall (x -3.5 .. -2.41, height 2.38 m)
+    classroom->add(models[DOOR], texturedPhongProgram, placeY(-2.44f, 0.0f, 7.79f, 1.0f, 0.0f), textures[TEX_DOOR]);
+    // whiteboard on the long wall opposite the windows (the model already faces +X). The wall is slightly skewed
+    // (x = -3.91 at the back, -3.75 at the front), so the board is turned by -0.022 rad to lie flat on it.
+    classroom->add(models[WHITEBOARD], texturedPhongProgram, placeY(-3.835f, 0.0f, 3.75f, 1.0f, -0.022f), textures[TEX_WHITEBOARD]);
+
+    // student desks: 3 rows facing the whiteboard (-X), 3 desks per row, 2 chairs per desk
+    const float rowX[] = { -1.2f, 0.5f, 2.2f };
+    const float deskZ[] = { 1.45f, 3.35f, 5.25f };
+    for (float x : rowX)
+    {
+        for (float z : deskZ)
+        {
+            classroom->add(models[TABLE], texturedPhongProgram, placeY(x, 0.0f, z, 1.0f, PI / 2.0f), textures[TEX_TABLE]);
+            for (float dz : { -0.45f, 0.45f })
+                classroom->add(models[CHAIR], texturedPhongProgram, placeY(x + 0.65f, 0.0f, z + dz, 1.0f, -PI / 2.0f), textures[TEX_CHAIR]);
+        }
+    }
+    // teacher's desk next to the board + chair facing the students
+    classroom->add(models[TABLE], texturedPhongProgram, placeY(-2.75f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_TABLE]);
+    classroom->add(models[CHAIR], texturedPhongProgram, placeY(-3.4f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_CHAIR]);
+
+    // extra models
+    classroom->add(models[EARTH], phongProgram, makeComposite({              // rotating globe on the teacher's desk
+        std::make_shared<Translate>(glm::vec3(-2.75f, 0.79f, 2.0f)),
+        std::make_shared<DynamicRotate>(axisY, 0.6f),
+        std::make_shared<Scale>(0.12f)
+        }));
+    classroom->add(models[SHREK], texturedPhongProgram, placeY(-3.0f, 0.0f, 5.6f, 0.85f, PI / 2.0f), textures[TEX_SHREK]);   // "teacher"
+    classroom->add(models[FIONA], texturedPhongProgram, placeY(3.1f, 0.0f, 1.0f, 0.95f, -PI / 2.0f), textures[TEX_FIONA]);   // by the windows
+    classroom->add(models[CLOCK], clockProgram, placeY(1.0f, 2.6f, 7.44f, 0.3f, 0.0f));   // wall clock (real time)
+    classroomScene = static_cast<int>(scenes.size());
+    scenes.push_back(classroom);
+
+    activeScene = classroomScene;   // the application starts directly in the classroom
+}
+
+// Automatic camera flight through the classroom (P key) - used for recording the video.
+// The camera moves along a closed Catmull-Rom spline through the key points (position and look-at point).
+void Application::updateTour(float deltaTime)
+{
+    tourTime += deltaTime;
+    const float total = TOUR_SEGMENT_SECONDS * TOUR_KEY_COUNT;
+    tourTime = std::fmod(tourTime, total);
+
+    const float segment = tourTime / TOUR_SEGMENT_SECONDS;
+    const int i = static_cast<int>(segment);
+    float t = segment - static_cast<float>(i);
+    t = t * t * (3.0f - 2.0f * t);   // smoothstep - the camera slows down at every key point
+
+    auto key = [](int index) -> const TourKey& {
+        return CLASSROOM_TOUR[(index % TOUR_KEY_COUNT + TOUR_KEY_COUNT) % TOUR_KEY_COUNT];
+        };
+    const glm::vec3 eye = catmullRom(key(i - 1).eye, key(i).eye, key(i + 1).eye, key(i + 2).eye, t);
+    const glm::vec3 target = catmullRom(key(i - 1).target, key(i).target, key(i + 1).target, key(i + 2).target, t);
+    camera.lookAt(eye, target);
 }
 
 void Application::updateTitle()
@@ -679,8 +874,11 @@ void Application::updateTitle()
     if (activeScene == 0)
         title += translateFirst ? " | poradi: posun, rotace (T*R)"
         : " | poradi: rotace, posun (R*T)";
+    if (activeScene == classroomScene)
+        title += tourActive ? " | PROHLIDKA (P = stop)" : " | P = automaticka prohlidka";
     // show the current resize mode (toggled with the R key)
     title += resizeCorrect ? " | okno: spravne (R)" : " | okno: CHYBNE (R)";
+    title += " | T textury, U ucebna";
     glfwSetWindowTitle(window, title.c_str());
 }
 
@@ -721,6 +919,7 @@ void Application::setScene(int index)
     if (index >= 0 && index < static_cast<int>(scenes.size()))
     {
         activeScene = index;
+        tourActive = false;               // switching the scene stops the automatic tour
         const Scene* scene = scenes[activeScene];
         camera.setPose(scene->getCameraEye(), scene->getCameraFi(), scene->getCameraAlpha());
         moveSpeed = scene->getMoveSpeed();
@@ -743,23 +942,59 @@ void Application::processInput()
     static bool previous[10] = {};
     for (int i = 0; i < sceneCount && i < 10; ++i)
     {
-        // scenes 1-9 are on keys 1-9, scene 10 is on key 0
+        // scenes 1-9 are on keys 1-9, scene 10 is on key 0 (textures = T, classroom = U, see below)
         const int key = (i < 9) ? GLFW_KEY_1 + i : GLFW_KEY_0;
         bool pressed = glfwGetKey(window, key) == GLFW_PRESS;
         if (pressed && !previous[i]) setScene(i);
         previous[i] = pressed;
     }
 
+    // U: direct switch to the classroom EB408, T: direct switch to the texture scene (Shrek, Fiona, skybox)
+    static bool classroomKeyPrevious = false;
+    const bool classroomKey = glfwGetKey(window, GLFW_KEY_U) == GLFW_PRESS;
+    if (classroomKey && !classroomKeyPrevious && classroomScene >= 0)
+        setScene(classroomScene);
+    classroomKeyPrevious = classroomKey;
+
+    static bool texturesKeyPrevious = false;
+    const bool texturesKey = glfwGetKey(window, GLFW_KEY_T) == GLFW_PRESS;
+    if (texturesKey && !texturesKeyPrevious && texturesScene >= 0)
+        setScene(texturesScene);
+    texturesKeyPrevious = texturesKey;
+
+    // P: start / stop the automatic tour through the classroom (for the video)
+    static bool tourKeyPrevious = false;
+    const bool tourKey = glfwGetKey(window, GLFW_KEY_P) == GLFW_PRESS;
+    if (tourKey && !tourKeyPrevious && activeScene == classroomScene)
+    {
+        tourActive = !tourActive;
+        tourTime = 0.0f;
+        std::cout << (tourActive ? "Prohlidka ucebny: START" : "Prohlidka ucebny: STOP") << std::endl;
+        updateTitle();
+    }
+    tourKeyPrevious = tourKey;
 
     const double now = glfwGetTime();
-    const float step = moveSpeed * static_cast<float>(now - lastFrameTime);
+    const float deltaTime = static_cast<float>(now - lastFrameTime);
+    const float step = moveSpeed * deltaTime;
     lastFrameTime = now;
-    float forward = 0.0f, right = 0.0f;
-    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) forward += step;
-    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) forward -= step;
-    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) right += step;
-    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) right -= step;
-    if (forward != 0.0f || right != 0.0f) camera.move(forward, right);
+
+    if (tourActive && activeScene == classroomScene)
+    {
+        updateTour(deltaTime);       // the camera is driven by the tour, WASD is ignored
+    }
+    else
+    {
+        float forward = 0.0f, right = 0.0f, upward = 0.0f;
+        if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS) forward += step;
+        if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS) forward -= step;
+        if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS) right += step;
+        if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS) right -= step;
+        if (glfwGetKey(window, GLFW_KEY_E) == GLFW_PRESS) upward += step;
+        if (glfwGetKey(window, GLFW_KEY_Q) == GLFW_PRESS) upward -= step;
+        if (forward != 0.0f || right != 0.0f) camera.move(forward, right);
+        if (upward != 0.0f) camera.moveUp(upward);
+    }
 
     // R: toggle between correct and wrong viewport / projection update on window resize
     static bool resizeKeyPrevious = false;

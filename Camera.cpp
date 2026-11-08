@@ -61,6 +61,19 @@ void Camera::move(float forward, float right)
     notify();
 }
 
+void Camera::moveUp(float distance)
+{
+    eye += up * distance;
+    notify();
+}
+
+void Camera::lookAt(const glm::vec3& newEye, const glm::vec3& point)
+{
+    // direction -> spherical angles: target = (sin(alpha) cos(fi), cos(alpha), sin(alpha) sin(fi))
+    const glm::vec3 direction = glm::normalize(point - newEye);
+    setPose(newEye, std::atan2(direction.z, direction.x), std::acos(std::clamp(direction.y, -1.0f, 1.0f)));
+}
+
 void Camera::setAspect(float newAspect)
 {
     aspect = newAspect;

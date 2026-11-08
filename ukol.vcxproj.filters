@@ -42,6 +42,21 @@
     <ClCompile Include="Camera.cpp">
       <Filter>Zdrojové soubory</Filter>
     </ClCompile>
+    <ClCompile Include="ObjLoader.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="Texture.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="CubemapTexture.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="Skybox.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
+    <ClCompile Include="stb_image.cpp">
+      <Filter>Zdrojové soubory</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application.h">
@@ -86,6 +101,18 @@
     <ClInclude Include="ProceduralModels.h">
       <Filter>Hlavičkové soubory</Filter>
     </ClInclude>
+    <ClInclude Include="ObjLoader.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="Texture.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="CubemapTexture.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
+    <ClInclude Include="Skybox.h">
+      <Filter>Hlavičkové soubory</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="shaders\basic.vert">
@@ -116,6 +143,21 @@
       <Filter>Shadery</Filter>
     </None>
     <None Include="binn.frag">
+      <Filter>Shadery</Filter>
+    </None>
+    <None Include="shaders\textured.vert">
+      <Filter>Shadery</Filter>
+    </None>
+    <None Include="shaders\textured.frag">
+      <Filter>Shadery</Filter>
+    </None>
+    <None Include="shaders\textured_phong.frag">
+      <Filter>Shadery</Filter>
+    </None>
+    <None Include="shaders\skybox.vert">
+      <Filter>Shadery</Filter>
+    </None>
+    <None Include="shaders\skybox.frag">
       <Filter>Shadery</Filter>
     </None>
   </ItemGroup>

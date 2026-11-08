@@ -51,6 +51,8 @@
     <!-- v143 = Visual Studio 2022, v145 = Visual Studio 2026 -->
     <GlfwLibDir>$(GlfwDir)lib-vc2022</GlfwLibDir>
     <GlfwLibDir Condition="'$(PlatformToolset)'=='v145'">$(GlfwDir)lib-vc2026</GlfwLibDir>
+    <!-- stb_image (single header): Libraries\stb\stb_image.h -->
+    <StbDir>$(ZPGLibs)stb\</StbDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -58,7 +60,7 @@
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(GladDir)include;$(GlfwDir)include;$(GlmDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(GladDir)include;$(GlfwDir)include;$(GlmDir);$(StbDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -67,8 +69,10 @@
       <AdditionalDependencies>glfw3.lib;opengl32.lib;glu32.lib;gdi32.lib;user32.lib;shell32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /E /I /Y /Q "$(ProjectDir)shaders" "$(OutDir)shaders"</Command>
-      <Message>Kopiruji shadery k .exe</Message>
+      <Command>xcopy /E /I /Y /Q "$(ProjectDir)shaders" "$(OutDir)shaders"
+xcopy /E /I /Y /Q /D "$(ProjectDir)models" "$(OutDir)models"
+if errorlevel 2 (exit /b 1) else (exit /b 0)</Command>
+      <Message>Kopiruji shadery a modely (OBJ, textury, skybox) k .exe</Message>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -93,24 +97,33 @@
   <ItemGroup>
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="CubemapTexture.cpp" />
     <ClCompile Include="DrawableObject.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Model.cpp" />
+    <ClCompile Include="ObjLoader.cpp" />
     <ClCompile Include="Scene.cpp" />
     <ClCompile Include="ShaderProgram.cpp" />
+    <ClCompile Include="Skybox.cpp" />
+    <ClCompile Include="stb_image.cpp" />
+    <ClCompile Include="Texture.cpp" />
     <ClCompile Include="$(GladDir)src\gl.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="clock.h" />
+    <ClInclude Include="CubemapTexture.h" />
     <ClInclude Include="DrawableObject.h" />
     <ClInclude Include="earth.h" />
     <ClInclude Include="Model.h" />
     <ClInclude Include="moon.h" />
+    <ClInclude Include="ObjLoader.h" />
     <ClInclude Include="ProceduralModels.h" />
     <ClInclude Include="Scene.h" />
     <ClInclude Include="ShaderProgram.h" />
+    <ClInclude Include="Skybox.h" />
+    <ClInclude Include="Texture.h" />
     <ClInclude Include="models\sphere.h" />
     <ClInclude Include="models\vyl0034_logo.h" />
     <ClInclude Include="sun.h" />
@@ -127,12 +140,18 @@
     <None Include="shaders\basic.frag" />
     <None Include="shaders\red.frag" />
     <None Include="shaders\broken.frag" />
+    <None Include="shaders\textured.vert" />
+    <None Include="shaders\textured.frag" />
+    <None Include="shaders\textured_phong.frag" />
+    <None Include="shaders\skybox.vert" />
+    <None Include="shaders\skybox.frag" />
   </ItemGroup>
   <Target Name="ZpgCheckLibs" BeforeTargets="PrepareForBuild">
     <Message Importance="high" Text="ZPG knihovny: $(ZPGLibs)" />
     <Error Condition="!Exists('$(GladDir)src\gl.c')" Text="Nenalezen soubor $(GladDir)src\gl.c - zkontroluj, ze slozka Libraries\glad (obsahuje src a include)." />
     <Error Condition="!Exists('$(GlmDir)glm\glm.hpp')" Text="Nenalezen soubor $(GlmDir)glm\glm.hpp - zkontroluj slozku glm-master." />
     <Error Condition="!Exists('$(GlfwLibDir)\glfw3.lib')" Text="Nenalezen soubor $(GlfwLibDir)\glfw3.lib - zkontroluj slozku glfw-3.5.1.bin.WIN64." />
+    <Error Condition="!Exists('$(StbDir)stb_image.h')" Text="Nenalezen soubor $(StbDir)stb_image.h - stahni stb_image.h z https://github.com/nothings/stb a vloz ho do Libraries\stb." />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
