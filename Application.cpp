@@ -168,8 +168,7 @@ Application::Application(bool b)
     skyboxTexture(nullptr), skybox(nullptr), activeScene(0), classroomScene(-1), texturesScene(-1), tourActive(false), tourTime(0.0f),
     triangleTransform(nullptr), translateFirst(true),
     resizeCorrect(true), framebufferWidth(0), framebufferHeight(0),
-    lookActive(false), moveSpeed(1.5f), firstMouse(true), lastCursorX(0.0), lastCursorY(0.0), lastFrameTime(0.0) {
-}
+    lookActive(false), moveSpeed(1.5f), firstMouse(true), lastCursorX(0.0), lastCursorY(0.0), lastFrameTime(0.0) {}
 
 Application::~Application()
 {
@@ -376,13 +375,13 @@ namespace
     // Key points of the automatic tour through the classroom: camera position and the point it looks at.
     struct TourKey { glm::vec3 eye; glm::vec3 target; };
     const TourKey CLASSROOM_TOUR[] = {
-        { glm::vec3(3.2f, 1.75f, 7.0f), glm::vec3(-3.9f, 1.5f, 3.8f) },   // overview from the back corner
-        { glm::vec3(1.2f, 1.60f, 6.2f), glm::vec3(-3.9f, 1.6f, 3.8f) },   // walking to the board
+        { glm::vec3( 3.2f, 1.75f, 7.0f), glm::vec3(-3.9f, 1.5f, 3.8f) },   // overview from the back corner
+        { glm::vec3( 1.2f, 1.60f, 6.2f), glm::vec3(-3.9f, 1.6f, 3.8f) },   // walking to the board
         { glm::vec3(-1.6f, 1.65f, 4.6f), glm::vec3(-3.9f, 1.6f, 3.8f) },   // the whiteboard in detail
-        { glm::vec3(-2.6f, 1.55f, 1.6f), glm::vec3(2.0f, 1.0f, 4.5f) },   // the classroom from the teacher's desk
+        { glm::vec3(-2.6f, 1.55f, 1.6f), glm::vec3( 2.0f, 1.0f, 4.5f) },   // the classroom from the teacher's desk
         { glm::vec3(-0.5f, 2.10f, 1.4f), glm::vec3(-2.95f, 1.2f, 7.6f) },  // the door
-        { glm::vec3(1.5f, 1.70f, 3.2f), glm::vec3(4.6f, 1.9f, 4.2f) },   // windows with the sky (skybox)
-        { glm::vec3(2.6f, 1.40f, 5.6f), glm::vec3(-1.0f, 0.8f, 3.0f) },   // over the student desks
+        { glm::vec3( 1.5f, 1.70f, 3.2f), glm::vec3( 4.6f, 1.9f, 4.2f) },   // windows with the sky (skybox)
+        { glm::vec3( 2.6f, 1.40f, 5.6f), glm::vec3(-1.0f, 0.8f, 3.0f) },   // over the student desks
     };
     constexpr int TOUR_KEY_COUNT = static_cast<int>(sizeof(CLASSROOM_TOUR) / sizeof(CLASSROOM_TOUR[0]));
     constexpr float TOUR_SEGMENT_SECONDS = 5.0f;

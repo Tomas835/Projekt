@@ -1,8 +1,8 @@
 ZPG - Textury, skybox a učebna EB408 (login vyl0034)
 =====================================================
 
-Ovládání: F1 = scéna "Textury" (Shrek, Fiona, skybox), F2 = scéna "Učebna EB408" (aplikace v ní startuje),
-1-9, 0 = původní scény. W/S/A/D pohyb, Q/E dolů/nahoru, myš = rozhlížení, P = automatická prohlídka učebny
+Ovládání: T = scéna "Textury" (Shrek, Fiona, skybox), U = scéna "Učebna EB408"
+(aplikace v ní startuje), 1-9, 0 = původní scény. W/S/A/D pohyb, Q/E dolů/nahoru, myš = rozhlížení, P = automatická prohlídka učebny
 (průlet kamery pro video), R = správná/chybná změna velikosti okna, ESC = konec.
 
 Příprava: knihovna stb_image (jediný hlavičkový soubor) se neodevzdává - stb_image.h stáhnout z
@@ -18,11 +18,11 @@ Modely a textury jsou ve složce models\ (post-build je zkopíruje vedle .exe).
     s rozložením pozice (3) + normála (3) + uv (2). Model.cpp: nový atribut location 3 = uv (2 složky).
     Shadery: shaders/textured.vert předá uv, shaders/textured.frag čte barvu texture(textureUnit, uv).
     DrawableObject::draw() navěsí texturu na texturovací jednotku 0 (glActiveTexture + glBindTexture)
-    a nastaví uniform sampler2D textureUnit = 0. Screen: vyl0034_1a.png (scéna F1).
+    a nastaví uniform sampler2D textureUnit = 0. Screen: vyl0034_1a.png (scéna T).
 
 1b. Splněno - více modelů s různými texturami.
     Každý DrawableObject má vlastní (sdílený, půjčený) ukazatel na Texture, aplikace vlastní všechny textury
-    (Application::textures). Scéna F1: Shrek (shrek.png), Fiona (fiona.png), kadibudka (toiled.jpg), dřevěná
+    (Application::textures). Scéna T: Shrek (shrek.png), Fiona (fiona.png), kadibudka (toiled.jpg), dřevěná
     podlaha (wooden_fence.jpg opakovaná 8x - uv > 1 + GL_REPEAT), druhý rotující Shrek kreslený shaderem bez
     osvětlení. Osvětlené textury: shaders/textured_phong.frag = Phong, kde barva materiálu (ka = kd) je
     texel. Jedna textura je sdílená více objekty (všechny židle a stoly v učebně). Screen: vyl0034_1b.png.
@@ -33,7 +33,7 @@ Modely a textury jsou ve složce models\ (post-build je zkopíruje vedle .exe).
     první s vypnutým zápisem do hloubky (glDepthMask(GL_FALSE), glDepthFunc(GL_LEQUAL)).
     shaders/skybox.vert: mat4(mat3(viewMatrix)) odstraní posun kamery (obloha je "nekonečně daleko", kamera se k ní
     nepřiblíží), gl_Position = clip.xyww -> hloubka 1.0. shaders/skybox.frag: samplerCube se vzorkuje směrovým
-    vektorem (pozice vrcholu krychle). Scene::setSkybox(); obloha je ve scéně F1 i za okny učebny.
+    vektorem (pozice vrcholu krychle). Scene::setSkybox(); obloha je ve scéně T i za okny učebny.
     Screen: vyl0034_1c.png.
 
 2a. Splněno - model učebny EB408 doplněný o dveře a tabuli (+ stoly a židle).
