@@ -6,21 +6,73 @@ namespace
 }
 
 Scene::Scene(const std::string& name)
-    : name(name), skybox(nullptr), cameraEye(0.0f, 0.0f, 1.75f), cameraFi(-PI / 2.0f), cameraAlpha(PI / 2.0f), moveSpeed(1.5f),
+    : name(name), nextId(1), skybox(nullptr), cameraEye(0.0f, 0.0f, 1.75f), cameraFi(-PI / 2.0f), cameraAlpha(PI / 2.0f), moveSpeed(1.5f),
     lightPosition(0.0f), lightColor(1.0f), lightAttenuation(1.0f, 0.0f, 0.0f), clearColor(0.035f, 0.045f, 0.08f), freeLook(false) {}
 
 DrawableObject& Scene::add(Model* model, ShaderProgram* program, TransformPtr transform, Texture* texture)
 {
     objects.emplace_back(model, program, std::move(transform), texture);
+    objects.back().setId(allocateId());
     return objects.back();
 }
 
 void Scene::draw(float time) const
 {
+    // the sky must not leave any id in the stencil buffer (0 = "nothing", same as after glClear)
+    glStencilFunc(GL_ALWAYS, 0, 0xFF);
     if (skybox) skybox->draw();      // the sky is drawn first, without writing depth
     for (const DrawableObject& object : objects)
         object.draw(time);
 }
+
+// Unique ids: the smallest free id of a deleted object first, then 1, 2, 3, ... Only 255 ids fit into the 8-bit stencil
+// buffer; a scene object that gets a higher id is still drawn, it just cannot be picked (draw() writes 0 for it).
+unsigned int Scene::allocateId()
+{
+    if (!freeIds.empty())
+    {
+        const unsigned int id = *freeIds.begin();
+        freeIds.erase(freeIds.begin());
+        return id;
+    }
+    return nextId++;
+}
+
+bool Scene::hasFreeId() const
+{
+    return !freeIds.empty() || nextId <= 255;
+}
+
+DrawableObject* Scene::find(unsigned int id)
+{
+    for (DrawableObject& object : objects)
+        if (object.getId() == id) return &object;
+    return nullptr;
+}
+
+bool Scene::remove(unsigned int id)
+{
+    for (auto it = objects.begin(); it != objects.end(); ++it)
+    {
+        if (it->getId() == id)
+        {
+            objects.erase(it);
+            if (id <= 255) freeIds.insert(id);
+            return true;
+        }
+    }
+    return false;
+}
+
+void Scene::drawOutline(unsigned int id, ShaderProgram* outlineProgram, float time, float grow) const
+{
+    for (const DrawableObject& object : objects)
+        if (object.getId() == id) { object.drawOutline(outlineProgram, time, grow); return; }
+}
+
+size_t Scene::objectCount() const { return objects.size(); }
+void Scene::addSpawnable(const Spawnable& item) { palette.push_back(item); }
+const std::vector<Spawnable>& Scene::getPalette() const { return palette; }
 
 void Scene::setSkybox(Skybox* newSkybox)
 {

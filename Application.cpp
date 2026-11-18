@@ -13,8 +13,11 @@
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <random>
+#include <glm/gtc/matrix_transform.hpp>   // glm::unProject
 #include <vector>
 
 namespace
@@ -202,6 +205,8 @@ void Application::initialization()
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_DEPTH_BITS, 24);
+    glfwWindowHint(GLFW_STENCIL_BITS, 8);   // picking: the id of the object under the cursor is stored in the stencil buffer
 
     window = glfwCreateWindow(1000, 700, "ZPG - Transformace a sceny", nullptr, nullptr);
     if (!window)
@@ -224,6 +229,10 @@ void Application::initialization()
     std::printf("GLSL: %s\n", glGetString(GL_SHADING_LANGUAGE_VERSION));
 
     glEnable(GL_DEPTH_TEST);
+    glEnable(GL_STENCIL_TEST);
+    // stencil operations: (stencil test fails, depth test fails, both pass) -> the id is written (GL_REPLACE) only
+    // for fragments that are really visible; an object hidden behind another one leaves the stencil buffer untouched
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);   // filtering across the edges of the skybox faces (no visible seams)
 
     glfwSetWindowUserPointer(window, this);
@@ -238,6 +247,17 @@ void Application::initialization()
 
 void Application::onMouseButton(int button, int action)
 {
+    if (button == GLFW_MOUSE_BUTTON_LEFT)
+    {
+        // The click only remembers the cursor position; the stencil / depth buffer is read in run() right after
+        // the scene is drawn (after glfwSwapBuffers the content of the back buffer is undefined).
+        if (action == GLFW_PRESS && !mouseLookAlways())
+        {
+            glfwGetCursorPos(window, &pickX, &pickY);
+            pickPending = true;
+        }
+        return;
+    }
     if (button != GLFW_MOUSE_BUTTON_RIGHT) return;
     if (action == GLFW_PRESS)
     {
@@ -252,7 +272,7 @@ void Application::onMouseButton(int button, int action)
 
 void Application::onCursorMoved(double x, double y)
 {
-    if (!lookActive && !scenes[activeScene]->isFreeLook()) return;
+    if (!lookActive && !mouseLookAlways()) return;
 
     if (firstMouse)
     {
@@ -363,13 +383,76 @@ namespace
         NIGHT_BUSH_DARK, NIGHT_BUSH_LIGHT, FIREFLY,
         // textured models loaded from OBJ files
         SHREK, FIONA, TOILET, WOOD_PLANE, SKYBOX_CUBE,
-        EB408_ROOM, DOOR, WHITEBOARD, CHAIR, TABLE
+        EB408_ROOM, DOOR, WHITEBOARD, CHAIR, TABLE,
+        TERRAIN
     };
 
     enum TextureId
     {
         TEX_SHREK, TEX_FIONA, TEX_TOILET, TEX_WOOD,
-        TEX_EB408, TEX_DOOR, TEX_WHITEBOARD, TEX_CHAIR, TEX_TABLE
+        TEX_EB408, TEX_DOOR, TEX_WHITEBOARD, TEX_CHAIR, TEX_TABLE,
+        TEX_GRASS
+    };
+
+    // Height of the terrain (models/teren/teren.obj) at the point (x, z). The OBJ is a regular grid of vertices, so
+    // the height is a bilinear interpolation of the 4 surrounding grid points. It is used to put the trees, bushes,
+    // clocks and the camera of the forest on the ground; the clicks (unProject) do not need it - they use the depth buffer.
+    class TerrainHeight
+    {
+    public:
+        explicit TerrainHeight(const std::string& objPath)
+        {
+            std::ifstream file(objPath);
+            std::string line;
+            std::vector<glm::vec3> vertices;
+            while (std::getline(file, line))
+            {
+                if (line.size() < 2 || line[0] != 'v' || line[1] != ' ') continue;
+                std::istringstream in(line.substr(2));
+                glm::vec3 v(0.0f);
+                in >> v.x >> v.y >> v.z;
+                vertices.push_back(v);
+            }
+            if (vertices.empty()) return;
+            minX = minZ = 1e9f;
+            float maxX = -1e9f, maxZ = -1e9f;
+            for (const glm::vec3& v : vertices)
+            {
+                minX = std::min(minX, v.x); maxX = std::max(maxX, v.x);
+                minZ = std::min(minZ, v.z); maxZ = std::max(maxZ, v.z);
+            }
+            n = static_cast<int>(std::lround(std::sqrt(static_cast<double>(vertices.size()))));   // n x n grid
+            if (n < 2 || n * n != static_cast<int>(vertices.size())) { n = 0; return; }
+            step = (maxX - minX) / static_cast<float>(n - 1);
+            heights.assign(static_cast<size_t>(n) * n, 0.0f);
+            for (const glm::vec3& v : vertices)
+            {
+                const int i = std::clamp(static_cast<int>(std::lround((v.x - minX) / step)), 0, n - 1);
+                const int j = std::clamp(static_cast<int>(std::lround((v.z - minZ) / step)), 0, n - 1);
+                heights[static_cast<size_t>(j) * n + i] = v.y;
+            }
+        }
+
+        float at(float x, float z) const
+        {
+            if (n == 0) return 0.0f;
+            const float fx = std::clamp((x - minX) / step, 0.0f, static_cast<float>(n - 1));
+            const float fz = std::clamp((z - minZ) / step, 0.0f, static_cast<float>(n - 1));
+            const int i = std::min(static_cast<int>(fx), n - 2);
+            const int j = std::min(static_cast<int>(fz), n - 2);
+            const float tx = fx - static_cast<float>(i);
+            const float tz = fz - static_cast<float>(j);
+            const float h00 = heights[static_cast<size_t>(j) * n + i];
+            const float h10 = heights[static_cast<size_t>(j) * n + i + 1];
+            const float h01 = heights[static_cast<size_t>(j + 1) * n + i];
+            const float h11 = heights[static_cast<size_t>(j + 1) * n + i + 1];
+            return (h00 * (1.0f - tx) + h10 * tx) * (1.0f - tz) + (h01 * (1.0f - tx) + h11 * tx) * tz;
+        }
+
+    private:
+        int n = 0;
+        float minX = 0.0f, minZ = 0.0f, step = 1.0f;
+        std::vector<float> heights;
     };
 
     // Key points of the automatic tour through the classroom: camera position and the point it looks at.
@@ -450,6 +533,7 @@ void Application::createModels()
     models.push_back(ObjLoader::loadModel("models/eb408/whiteboard.obj"));     // WHITEBOARD
     models.push_back(ObjLoader::loadModel("models/eb408/chair.obj"));          // CHAIR
     models.push_back(ObjLoader::loadModel("models/eb408/table.obj"));          // TABLE
+    models.push_back(ObjLoader::loadModel("models/teren/teren.obj"));          // TERRAIN (hills, 200 x 200 m)
 
     // Every model has its own texture; the order must match the TextureId enum.
     textures.push_back(new Texture("models/shrek/shrek.png"));                 // TEX_SHREK
@@ -461,6 +545,7 @@ void Application::createModels()
     textures.push_back(new Texture("models/eb408/T_Whiteboard_ZPG.png"));      // TEX_WHITEBOARD (board with a ZPG topic)
     textures.push_back(new Texture("models/eb408/T_OrangeChair_BaseColor.png")); // TEX_CHAIR
     textures.push_back(new Texture("models/eb408/T_Table_BaseColor.png"));     // TEX_TABLE
+    textures.push_back(new Texture("models/teren/grass.png"));                 // TEX_GRASS (repeat, uv outside 0..1)
 
     // Skybox = cube map (6 images) + unit cube + its own shader
     skyboxTexture = new CubemapTexture("models/skybox/cubemap", ".jpg");
@@ -492,14 +577,17 @@ void Application::createScenes()
 
 
     Scene* forest = new Scene("Les");
-    forest->setCameraStart(glm::vec3(0.0f, 1.7f, 14.0f), -PI / 2.0f, PI / 2.0f, 4.0f);
+    const TerrainHeight terrain("models/teren/teren.obj");        // heights for placing the objects on the hills
+    forest->setCameraStart(glm::vec3(0.0f, terrain.at(0.0f, 14.0f) + 1.7f, 14.0f), -PI / 2.0f, PI / 2.0f, 4.0f);
     forest->setFreeLook(true);
     std::mt19937 rng(34);
     auto random = [&rng](float lo, float hi) {
         return std::uniform_real_distribution<float>(lo, hi)(rng);
         };
 
-    forest->add(models[GROUND], basicProgram, makeComposite({ std::make_shared<Scale>(45.0f) }));
+    // the ground is the terrain model with the grass texture (unlit textured shader - the forest has no light)
+    forest->add(models[TERRAIN], texturedProgram, nullptr, textures[TEX_GRASS])
+        .setKind(ObjectKind::Background).setLabel("teren");
 
     struct ClockSpot { float x, z, yaw; };
     const ClockSpot clockSpots[] = {
@@ -510,13 +598,13 @@ void Application::createScenes()
     const float clockHeight = 2.4f;
     for (const ClockSpot& c : clockSpots)
     {
-        forest->add(models[CLOCK], clockProgram, placeY(c.x, clockHeight, c.z, 1.0f, c.yaw));
+        forest->add(models[CLOCK], clockProgram, placeY(c.x, terrain.at(c.x, c.z) + clockHeight, c.z, 1.0f, c.yaw)).setLabel("hodiny");
         forest->add(models[POST], basicProgram, makeComposite({
-            std::make_shared<Translate>(glm::vec3(c.x, 0.0f, c.z)),
+            std::make_shared<Translate>(glm::vec3(c.x, terrain.at(c.x, c.z), c.z)),
             std::make_shared<Rotate>(c.yaw, glm::vec3(0, 1, 0)),
             std::make_shared<Translate>(glm::vec3(0.0f, 0.0f, 0.15f)),
             std::make_shared<Scale>(clockHeight)
-            }));
+            })).setLabel("sloup");
     }
 
     const glm::vec2 keepOut[] = {
@@ -539,24 +627,33 @@ void Application::createScenes()
         float x, z;
         do { x = random(-43.0f, 43.0f); z = random(-43.0f, 43.0f); } while (!freeSpot(x, z));
         forest->add(models[treeModels[rng() % 4]], basicProgram,
-            placeY(x, 0.0f, z, random(0.8f, 1.8f), random(0.0f, 2.0f * PI)));
+            placeY(x, terrain.at(x, z) - 0.05f, z, random(0.8f, 1.8f), random(0.0f, 2.0f * PI))).setLabel("strom");
     }
     for (int i = 0; i < BUSH_COUNT; ++i)
     {
         float x, z;
         do { x = random(-43.0f, 43.0f); z = random(-43.0f, 43.0f); } while (!freeSpot(x, z));
         forest->add(models[bushModels[rng() % 2]], basicProgram,
-            placeY(x, 0.0f, z, random(0.7f, 1.7f), random(0.0f, 2.0f * PI)));
+            placeY(x, terrain.at(x, z) - 0.05f, z, random(0.7f, 1.7f), random(0.0f, 2.0f * PI))).setLabel("ker");
     }
 
     forest->add(models[SUN_BALL], basicProgram, makeComposite({
-        std::make_shared<Translate>(glm::vec3(30.0f, 22.0f, -55.0f)),
+        std::make_shared<Translate>(glm::vec3(30.0f, 60.0f, -80.0f)),     // above the hills of the terrain
         std::make_shared<DynamicRotate>(axisY, 0.4f),
         std::make_shared<DynamicScale>([](float t) {
-            return glm::vec3(4.0f * (1.0f + 0.1f * std::sin(2.0f * t)));
+            return glm::vec3(6.0f * (1.0f + 0.1f * std::sin(2.0f * t)));
         })
-        }));
-    forest->add(models[SIGNATURE], basicProgram, placeY(2.5f, 0.5f, 8.0f, 1.2f, 0.0f));
+        })).setKind(ObjectKind::Background).setLabel("slunce");
+    forest->add(models[SIGNATURE], basicProgram, placeY(2.5f, terrain.at(2.5f, 8.0f) + 0.5f, 8.0f, 1.2f, 0.0f)).setLabel("podpis");
+
+    // models that can be inserted (V) or sent along a line (M) in the forest; the textured ones use the unlit
+    // texture shader (the forest has no light), the procedural trees use the same "basic" shader as the rest
+    forest->addSpawnable({ "Shrek", models[SHREK], texturedProgram, textures[TEX_SHREK], 1.0f, 0.0f });
+    forest->addSpawnable({ "Fiona", models[FIONA], texturedProgram, textures[TEX_FIONA], 1.0f, 0.0f });
+    forest->addSpawnable({ "kadibudka", models[TOILET], texturedProgram, textures[TEX_TOILET], 0.75f, 0.0f });
+    forest->addSpawnable({ "jehlicnan", models[TREE_CONIFER_LIGHT], basicProgram, nullptr, 1.3f, 0.0f });
+    forest->addSpawnable({ "listnac", models[TREE_ROUND_LIGHT], basicProgram, nullptr, 1.3f, 0.0f });
+    forest->addSpawnable({ "ker", models[BUSH_LIGHT], basicProgram, nullptr, 1.0f, 0.0f });
     scenes.push_back(forest);
 
     Scene* signature = new Scene("Vlastni login");
@@ -783,17 +880,21 @@ void Application::createScenes()
     cameraStart(textured, glm::vec3(0.0f, 1.6f, 5.5f), glm::vec3(0.0f, 1.0f, 0.0f), 3.0f);
     textured->setLight(glm::vec3(3.0f, 6.0f, 5.0f));
     textured->setSkybox(skybox);
-    textured->add(models[WOOD_PLANE], texturedPhongProgram, makeComposite({ std::make_shared<Scale>(6.0f) }), textures[TEX_WOOD]);
-    textured->add(models[SHREK], texturedPhongProgram, placeY(-1.1f, 0.0f, 0.0f, 1.0f, 0.3f), textures[TEX_SHREK]);
-    textured->add(models[FIONA], texturedPhongProgram, placeY(1.0f, 0.0f, 0.2f, 1.0f, -0.3f), textures[TEX_FIONA]);
-    textured->add(models[TOILET], texturedPhongProgram, placeY(0.0f, 0.0f, -2.6f, 0.75f, 0.0f), textures[TEX_TOILET]);
+    textured->add(models[WOOD_PLANE], texturedPhongProgram, makeComposite({ std::make_shared<Scale>(6.0f) }), textures[TEX_WOOD])
+        .setKind(ObjectKind::Background).setLabel("podlaha");
+    textured->add(models[SHREK], texturedPhongProgram, placeY(-1.1f, 0.0f, 0.0f, 1.0f, 0.3f), textures[TEX_SHREK]).setLabel("Shrek");
+    textured->add(models[FIONA], texturedPhongProgram, placeY(1.0f, 0.0f, 0.2f, 1.0f, -0.3f), textures[TEX_FIONA]).setLabel("Fiona");
+    textured->add(models[TOILET], texturedPhongProgram, placeY(0.0f, 0.0f, -2.6f, 0.75f, 0.0f), textures[TEX_TOILET]).setLabel("kadibudka");
     // the same model + texture once more, rotating and drawn with the texture-only shader (no lighting)
     textured->add(models[SHREK], texturedProgram, makeComposite({
         std::make_shared<Translate>(glm::vec3(3.4f, 0.0f, -1.5f)),
         std::make_shared<DynamicRotate>(axisY, 0.8f),
         std::make_shared<Scale>(0.6f)
         }), textures[TEX_SHREK]);
-    textured->add(models[SIGNATURE], basicProgram, placeY(-3.0f, 0.3f, 1.5f, 0.8f, 0.4f));
+    textured->add(models[SIGNATURE], basicProgram, placeY(-3.0f, 0.3f, 1.5f, 0.8f, 0.4f)).setLabel("podpis");
+    textured->addSpawnable({ "Shrek", models[SHREK], texturedPhongProgram, textures[TEX_SHREK], 1.0f, 0.0f });
+    textured->addSpawnable({ "Fiona", models[FIONA], texturedPhongProgram, textures[TEX_FIONA], 1.0f, 0.0f });
+    textured->addSpawnable({ "kadibudka", models[TOILET], texturedPhongProgram, textures[TEX_TOILET], 0.75f, 0.0f });
     texturesScene = static_cast<int>(scenes.size());
     scenes.push_back(textured);
 
@@ -808,12 +909,13 @@ void Application::createScenes()
     classroom->setLight(glm::vec3(0.0f, 2.9f, 3.8f));                     // ceiling light in the middle of the room
     classroom->setLightAttenuation(glm::vec3(1.0f, 0.05f, 0.02f));        // weak attenuation
     classroom->setSkybox(skybox);                                          // visible through the windows
-    classroom->add(models[EB408_ROOM], texturedPhongProgram, nullptr, textures[TEX_EB408]);
+    classroom->add(models[EB408_ROOM], texturedPhongProgram, nullptr, textures[TEX_EB408])
+        .setKind(ObjectKind::Background).setLabel("ucebna EB408");
     // door into the opening in the back wall (x -3.5 .. -2.41, height 2.38 m)
-    classroom->add(models[DOOR], texturedPhongProgram, placeY(-2.44f, 0.0f, 7.79f, 1.0f, 0.0f), textures[TEX_DOOR]);
+    classroom->add(models[DOOR], texturedPhongProgram, placeY(-2.44f, 0.0f, 7.79f, 1.0f, 0.0f), textures[TEX_DOOR]).setLabel("dvere");
     // whiteboard on the long wall opposite the windows (the model already faces +X). The wall is slightly skewed
     // (x = -3.91 at the back, -3.75 at the front), so the board is turned by -0.022 rad to lie flat on it.
-    classroom->add(models[WHITEBOARD], texturedPhongProgram, placeY(-3.835f, 0.0f, 3.75f, 1.0f, -0.022f), textures[TEX_WHITEBOARD]);
+    classroom->add(models[WHITEBOARD], texturedPhongProgram, placeY(-3.835f, 0.0f, 3.75f, 1.0f, -0.022f), textures[TEX_WHITEBOARD]).setLabel("tabule");
 
     // student desks: 3 rows facing the whiteboard (-X), 3 desks per row, 2 chairs per desk
     const float rowX[] = { -1.2f, 0.5f, 2.2f };
@@ -822,24 +924,31 @@ void Application::createScenes()
     {
         for (float z : deskZ)
         {
-            classroom->add(models[TABLE], texturedPhongProgram, placeY(x, 0.0f, z, 1.0f, PI / 2.0f), textures[TEX_TABLE]);
+            classroom->add(models[TABLE], texturedPhongProgram, placeY(x, 0.0f, z, 1.0f, PI / 2.0f), textures[TEX_TABLE]).setLabel("lavice");
             for (float dz : { -0.45f, 0.45f })
-                classroom->add(models[CHAIR], texturedPhongProgram, placeY(x + 0.65f, 0.0f, z + dz, 1.0f, -PI / 2.0f), textures[TEX_CHAIR]);
+                classroom->add(models[CHAIR], texturedPhongProgram, placeY(x + 0.65f, 0.0f, z + dz, 1.0f, -PI / 2.0f), textures[TEX_CHAIR]).setLabel("zidle");
         }
     }
     // teacher's desk next to the board + chair facing the students
-    classroom->add(models[TABLE], texturedPhongProgram, placeY(-2.75f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_TABLE]);
-    classroom->add(models[CHAIR], texturedPhongProgram, placeY(-3.4f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_CHAIR]);
+    classroom->add(models[TABLE], texturedPhongProgram, placeY(-2.75f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_TABLE]).setLabel("katedra");
+    classroom->add(models[CHAIR], texturedPhongProgram, placeY(-3.4f, 0.0f, 1.4f, 1.0f, PI / 2.0f), textures[TEX_CHAIR]).setLabel("zidle ucitele");
 
     // extra models
     classroom->add(models[EARTH], phongProgram, makeComposite({              // rotating globe on the teacher's desk
         std::make_shared<Translate>(glm::vec3(-2.75f, 0.79f, 2.0f)),
         std::make_shared<DynamicRotate>(axisY, 0.6f),
         std::make_shared<Scale>(0.12f)
-        }));
-    classroom->add(models[SHREK], texturedPhongProgram, placeY(-3.0f, 0.0f, 5.6f, 0.85f, PI / 2.0f), textures[TEX_SHREK]);   // "teacher"
-    classroom->add(models[FIONA], texturedPhongProgram, placeY(3.1f, 0.0f, 1.0f, 0.95f, -PI / 2.0f), textures[TEX_FIONA]);   // by the windows
-    classroom->add(models[CLOCK], clockProgram, placeY(1.0f, 2.6f, 7.44f, 0.3f, 0.0f));   // wall clock (real time)
+        })).setLabel("globus");
+    classroom->add(models[SHREK], texturedPhongProgram, placeY(-3.0f, 0.0f, 5.6f, 0.85f, PI / 2.0f), textures[TEX_SHREK]).setLabel("Shrek");   // "teacher"
+    classroom->add(models[FIONA], texturedPhongProgram, placeY(3.1f, 0.0f, 1.0f, 0.95f, -PI / 2.0f), textures[TEX_FIONA]).setLabel("Fiona");   // by the windows
+    classroom->add(models[CLOCK], clockProgram, placeY(1.0f, 2.6f, 7.44f, 0.3f, 0.0f)).setLabel("hodiny");   // wall clock (real time)
+
+    // models that can be inserted (V) or sent along a line (M) in the classroom
+    classroom->addSpawnable({ "Shrek", models[SHREK], texturedPhongProgram, textures[TEX_SHREK], 0.85f, 0.0f });
+    classroom->addSpawnable({ "Fiona", models[FIONA], texturedPhongProgram, textures[TEX_FIONA], 0.95f, 0.0f });
+    classroom->addSpawnable({ "zidle", models[CHAIR], texturedPhongProgram, textures[TEX_CHAIR], 1.0f, 0.0f });
+    classroom->addSpawnable({ "lavice", models[TABLE], texturedPhongProgram, textures[TEX_TABLE], 1.0f, 0.0f });
+    classroom->addSpawnable({ "globus", models[EARTH], phongProgram, nullptr, 0.12f, 0.12f });   // ball: origin in the centre -> lifted by its radius
     classroomScene = static_cast<int>(scenes.size());
     scenes.push_back(classroom);
 
@@ -878,6 +987,19 @@ void Application::updateTitle()
     // show the current resize mode (toggled with the R key)
     title += resizeCorrect ? " | okno: spravne (R)" : " | okno: CHYBNE (R)";
     title += " | T textury, U ucebna";
+
+    // interaction: mode (I / V / M), the model to insert (N), selected object
+    const char* modeText = mode == InteractionMode::Select ? "identifikace" : mode == InteractionMode::Place ? "vkladani" : "pohyblivy model";
+    title += std::string(" | rezim [I/V/M]: ") + modeText;
+    const std::vector<Spawnable>& palette = scenes[activeScene]->getPalette();
+    if (!palette.empty() && mode != InteractionMode::Select)
+        title += " | model [N]: " + palette[paletteIndex % palette.size()].name;
+    if (selectedId != 0)
+    {
+        const DrawableObject* selected = scenes[activeScene]->find(selectedId);
+        if (selected) title += " | vybran ID " + std::to_string(selectedId) + " (" + selected->getLabel() + ")";
+    }
+    if (hits > 0) title += " | zasahy: " + std::to_string(hits);
     glfwSetWindowTitle(window, title.c_str());
 }
 
@@ -917,15 +1039,19 @@ void Application::setScene(int index)
 {
     if (index >= 0 && index < static_cast<int>(scenes.size()))
     {
+        cancelPath();                     // the marker of the point A belongs to the old scene
+        selectedId = 0;
+        paletteIndex = 0;
+        mode = InteractionMode::Select;
+        cursorMode = false;
+        pickPending = false;
         activeScene = index;
         tourActive = false;               // switching the scene stops the automatic tour
         const Scene* scene = scenes[activeScene];
         camera.setPose(scene->getCameraEye(), scene->getCameraFi(), scene->getCameraAlpha());
         moveSpeed = scene->getMoveSpeed();
         applyLight(*scene, static_cast<float>(glfwGetTime()));
-        glfwSetInputMode(window, GLFW_CURSOR, scene->isFreeLook() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
-        firstMouse = true;
-        lookActive = false;
+        applyCursorMode();                // hidden cursor (free look) / visible cursor
         std::cout << "Aktivni scena: " << activeScene + 1 << " - "
             << scenes[activeScene]->getName() << std::endl;
         updateTitle();
@@ -960,6 +1086,18 @@ void Application::processInput()
     if (texturesKey && !texturesKeyPrevious && texturesScene >= 0)
         setScene(texturesScene);
     texturesKeyPrevious = texturesKey;
+
+    // Interaction: TAB = cursor / free look, I = identification, V = inserting, M = moving model, N = next model,
+    // X / Delete = delete the selected object, C = cancel the first point of the line
+    if (keyTriggered(GLFW_KEY_TAB)) toggleCursorMode();
+    if (keyTriggered(GLFW_KEY_I)) setMode(InteractionMode::Select);
+    if (keyTriggered(GLFW_KEY_V)) setMode(InteractionMode::Place);
+    if (keyTriggered(GLFW_KEY_M)) setMode(InteractionMode::Path);
+    if (keyTriggered(GLFW_KEY_N)) cycleModel();
+    const bool deleteX = keyTriggered(GLFW_KEY_X);
+    const bool deleteDel = keyTriggered(GLFW_KEY_DELETE);
+    if (deleteX || deleteDel) deleteSelected();
+    if (keyTriggered(GLFW_KEY_C)) { cancelPath(); }
 
     // P: start / stop the automatic tour through the classroom (for the video)
     static bool tourKeyPrevious = false;
@@ -1026,6 +1164,7 @@ void Application::run()
 {
     if (!scenes.empty()) setScene(activeScene);
     lastFrameTime = glfwGetTime();
+    printControls();
 
     while (!glfwWindowShouldClose(window))
     {
@@ -1034,14 +1173,17 @@ void Application::run()
         // every scene can have its own background color (the night forest is almost black)
         const glm::vec3 clearColor = scenes.empty() ? glm::vec3(0.035f, 0.045f, 0.08f) : scenes[activeScene]->getClearColor();
         glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glStencilMask(0xFF);   // the stencil buffer can be cleared only when all its bits are writable
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);   // stencil 0 = "no object"
 
         updateClock();
         if (!scenes.empty())
         {
             const float time = static_cast<float>(glfwGetTime());
             applyLight(*scenes[activeScene], time);    // the light can move (firefly), so update it every frame
-            scenes[activeScene]->draw(time);
+            scenes[activeScene]->draw(time);   // every object writes its id into the stencil buffer
+            handlePick();                      // click: read the stencil (id) and depth under the cursor
+            drawSelection(time);               // outline of the selected object
         }
 
         glfwSwapBuffers(window);
@@ -1051,4 +1193,302 @@ void Application::run()
     glfwDestroyWindow(window);
     window = nullptr;
     glfwTerminate();
+}
+
+// =====================================================================================================================
+// Interaction with the 3D scene
+//   1) picking   - every object has a unique id; draw() writes it into the STENCIL buffer, a click reads it back
+//   2) unProject - window coordinates (x, y) + depth from the depth buffer -> point in the world space
+//   3) models    - insert a model at the clicked point, send a model along a line A -> B (parametric line)
+// =====================================================================================================================
+namespace
+{
+    constexpr float MOVING_SPEED = 1.5f;     // speed of the moving models in meters per second
+    constexpr float OUTLINE_GROW = 1.05f;    // size of the highlight of the selected object
+    constexpr float MIN_LINE_LENGTH = 0.3f;  // the points A and B must not be too close to each other
+}
+
+bool Application::keyTriggered(int key)
+{
+    static bool previous[GLFW_KEY_LAST + 1] = {};
+    const bool pressed = glfwGetKey(window, key) == GLFW_PRESS;
+    const bool triggered = pressed && !previous[key];
+    previous[key] = pressed;
+    return triggered;
+}
+
+// Free look = the cursor is hidden and the mouse rotates the camera all the time (as before).
+// With the cursor mode (TAB) the cursor is visible and the camera is rotated only while the right button is held.
+bool Application::mouseLookAlways() const
+{
+    return !scenes.empty() && scenes[activeScene]->isFreeLook() && !cursorMode;
+}
+
+void Application::applyCursorMode()
+{
+    glfwSetInputMode(window, GLFW_CURSOR, mouseLookAlways() ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    firstMouse = true;
+    lookActive = false;
+}
+
+void Application::toggleCursorMode()
+{
+    if (!scenes[activeScene]->isFreeLook())
+    {
+        std::cout << "V teto scene je kurzor videt porad (prave tlacitko = rozhlizeni)." << std::endl;
+        return;
+    }
+    cursorMode = !cursorMode;
+    applyCursorMode();
+    std::cout << (cursorMode ? "Kurzor: viditelny (klikani; rozhlizeni = prave tlacitko)"
+        : "Kurzor: skryty (volny pohled mysi)") << std::endl;
+    updateTitle();
+}
+
+void Application::setMode(InteractionMode newMode)
+{
+    cancelPath();
+    mode = newMode;
+    // clicking needs the cursor, so a free look scene switches to the cursor mode automatically
+    if (scenes[activeScene]->isFreeLook() && !cursorMode)
+    {
+        cursorMode = true;
+        applyCursorMode();
+    }
+    switch (mode)
+    {
+    case InteractionMode::Select: std::cout << "Rezim: IDENTIFIKACE (klik = vyber objektu, klik na pohyblivy model = smazani)" << std::endl; break;
+    case InteractionMode::Place:  std::cout << "Rezim: VKLADANI (klik = vlozeni modelu do bodu pod kurzorem)" << std::endl; break;
+    case InteractionMode::Path:   std::cout << "Rezim: POHYBLIVY MODEL (klik = bod A, dalsi klik = bod B)" << std::endl; break;
+    }
+    updateTitle();
+}
+
+void Application::cycleModel()
+{
+    const std::vector<Spawnable>& palette = scenes[activeScene]->getPalette();
+    if (palette.empty())
+    {
+        std::cout << "V teto scene nejsou modely k vkladani." << std::endl;
+        return;
+    }
+    paletteIndex = (paletteIndex + 1) % static_cast<int>(palette.size());
+    std::cout << "Model k vkladani: " << palette[paletteIndex].name << std::endl;
+    updateTitle();
+}
+
+void Application::cancelPath()
+{
+    if (!hasPointA) return;
+    if (pathScene >= 0 && pathScene < static_cast<int>(scenes.size())) scenes[pathScene]->remove(markerId);
+    hasPointA = false;
+    markerId = 0;
+    pathScene = -1;
+}
+
+void Application::deleteSelected()
+{
+    Scene& scene = *scenes[activeScene];
+    const DrawableObject* object = selectedId != 0 ? scene.find(selectedId) : nullptr;
+    if (!object)
+    {
+        std::cout << "Neni vybran zadny objekt (rezim I, klik na objekt)." << std::endl;
+        return;
+    }
+    if (object->getKind() == ObjectKind::Background)
+    {
+        std::cout << "Objekt \"" << object->getLabel() << "\" (ID " << selectedId << ") je pozadi sceny a nelze ho smazat." << std::endl;
+        return;
+    }
+    std::cout << "Smazan objekt ID " << selectedId << " (" << object->getLabel() << ")" << std::endl;
+    scene.remove(selectedId);
+    selectedId = 0;
+    updateTitle();
+}
+
+// Called every frame right after the scene is drawn - the stencil and depth buffers describe what is on the screen.
+void Application::handlePick()
+{
+    if (!pickPending) return;
+    pickPending = false;
+
+    int windowWidth = 0, windowHeight = 0;
+    glfwGetWindowSize(window, &windowWidth, &windowHeight);
+    if (windowWidth <= 0 || windowHeight <= 0 || framebufferWidth <= 0 || framebufferHeight <= 0) return;
+
+    // Cursor position is in window coordinates with the origin in the top-left corner, OpenGL window coordinates
+    // (glReadPixels, unProject) have the origin in the bottom-left corner -> the y axis is flipped. The framebuffer
+    // can have more pixels than the window (high DPI display), so the position is also scaled.
+    const float x = static_cast<float>(pickX * framebufferWidth / windowWidth);
+    const float y = static_cast<float>(framebufferHeight) - static_cast<float>(pickY * framebufferHeight / windowHeight);
+    const int pixelX = std::clamp(static_cast<int>(x), 0, framebufferWidth - 1);
+    const int pixelY = std::clamp(static_cast<int>(y), 0, framebufferHeight - 1);
+
+    // 1) PICKING: the stencil buffer holds the id of the nearest object under the pixel (0 = nothing)
+    GLuint index = 0;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(pixelX, pixelY, 1, 1, GL_STENCIL_INDEX, GL_UNSIGNED_INT, &index);
+
+    // 2) UNPROJECT: the depth buffer holds the depth (0..1) of the same pixel; 1.0 = nothing was drawn (sky)
+    GLfloat depth = 1.0f;
+    glReadPixels(pixelX, pixelY, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+    const bool hit = depth < 1.0f;
+
+    // glm::unProject(window, view, projection, viewport) does the inverse of the whole transformation chain:
+    //   window (x, y, depth)  ->  NDC = ((x - vx) / w * 2 - 1, (y - vy) / h * 2 - 1, depth * 2 - 1)
+    //   world = (P * V)^-1 * NDC, divided by its w component (perspective division in reverse)
+    const glm::vec4 viewport(0.0f, 0.0f, static_cast<float>(framebufferWidth), static_cast<float>(framebufferHeight));
+    const glm::vec3 world = glm::unProject(glm::vec3(x, y, depth), camera.getViewMatrix(), camera.getProjectionMatrix(), viewport);
+
+    Scene& scene = *scenes[activeScene];
+    switch (mode)
+    {
+    case InteractionMode::Select: pickSelect(scene, index, world); break;
+    case InteractionMode::Place:  pickPlace(scene, hit, world); break;
+    case InteractionMode::Path:   pickPath(scene, hit, world); break;
+    }
+    updateTitle();
+}
+
+// I mode: identification of the object under the cursor
+void Application::pickSelect(Scene& scene, unsigned int index, const glm::vec3& world)
+{
+    if (index == 0)
+    {
+        selectedId = 0;
+        std::cout << "Klik: stencil = 0 -> zadny objekt (obloha / pozadi)" << std::endl;
+        return;
+    }
+    DrawableObject* object = scene.find(index);
+    if (!object)
+    {
+        selectedId = 0;
+        return;
+    }
+    if (object->getKind() == ObjectKind::Marker) return;   // the marker of the point A is not an object to select
+
+    std::printf("Klik: stencil = %u -> objekt ID %u (%s), svetove souradnice bodu [%.2f, %.2f, %.2f]\n",
+        index, object->getId(), object->getLabel().c_str(), world.x, world.y, world.z);
+
+    if (object->getKind() == ObjectKind::Moving)
+    {
+        // interaction with a moving model: it is hit and deleted
+        ++hits;
+        std::cout << "ZASAH! Pohyblivy model \"" << object->getLabel() << "\" (ID " << index << ") byl smazan. Zasahu celkem: "
+            << hits << std::endl;
+        scene.remove(index);
+        selectedId = 0;
+        return;
+    }
+    selectedId = index;
+}
+
+// V mode: the model is inserted into the point under the cursor
+void Application::pickPlace(Scene& scene, bool hit, const glm::vec3& world)
+{
+    const std::vector<Spawnable>& palette = scene.getPalette();
+    if (palette.empty())
+    {
+        std::cout << "V teto scene nelze vkladat modely (zkus ucebnu U, les 3 nebo textury T)." << std::endl;
+        return;
+    }
+    if (!hit)
+    {
+        std::cout << "Klik mimo objekty (obloha) - nemam kam model vlozit." << std::endl;
+        return;
+    }
+    if (!scene.hasFreeId())
+    {
+        std::cout << "Scena uz ma 255 objektu (limit 8bitoveho stencil bufferu) - nejaky smaz (X)." << std::endl;
+        return;
+    }
+
+    const Spawnable& item = palette[paletteIndex % palette.size()];
+    const glm::vec3 eye = camera.getPosition();
+    const float yaw = std::atan2(eye.x - world.x, eye.z - world.z);    // the model looks (+Z) to the camera
+    DrawableObject& object = scene.add(item.model, item.program,
+        placeY(world.x, world.y + item.yOffset, world.z, item.scale, yaw), item.texture);
+    object.setKind(ObjectKind::Placed).setLabel(item.name);
+    selectedId = object.getId();
+    std::printf("Vlozen model \"%s\" jako objekt ID %u do bodu [%.2f, %.2f, %.2f]\n",
+        item.name.c_str(), object.getId(), world.x, world.y, world.z);
+}
+
+// M mode: the first click chooses the point A, the second the point B; the model then moves along the line
+//     X(t) = A + t (B - A),  t in <0, 1>
+void Application::pickPath(Scene& scene, bool hit, const glm::vec3& world)
+{
+    const std::vector<Spawnable>& palette = scene.getPalette();
+    if (palette.empty())
+    {
+        std::cout << "V teto scene nelze vkladat modely (zkus ucebnu U, les 3 nebo textury T)." << std::endl;
+        return;
+    }
+    if (!hit)
+    {
+        std::cout << "Klik mimo objekty (obloha) - bod musi lezet na nejakem povrchu." << std::endl;
+        return;
+    }
+
+    if (!hasPointA)
+    {
+        if (!scene.hasFreeId())
+        {
+            std::cout << "Scena uz ma 255 objektu (limit 8bitoveho stencil bufferu) - nejaky smaz (X)." << std::endl;
+            return;
+        }
+        pointA = world;
+        hasPointA = true;
+        pathScene = activeScene;
+        DrawableObject& marker = scene.add(models[LIGHT_MARKER], basicProgram, makeComposite({
+            std::make_shared<Translate>(world + glm::vec3(0.0f, 0.06f, 0.0f)),
+            std::make_shared<Scale>(0.08f) }));
+        marker.setKind(ObjectKind::Marker).setLabel("bod A");
+        markerId = marker.getId();
+        std::printf("Bod A: [%.2f, %.2f, %.2f] - ted klikni na bod B\n", world.x, world.y, world.z);
+        return;
+    }
+
+    const glm::vec3 a = pointA;
+    const glm::vec3 b = world;
+    cancelPath();                                    // removes the marker (and frees its id)
+    if (glm::distance(a, b) < MIN_LINE_LENGTH)
+    {
+        std::cout << "Body A a B jsou prilis blizko, zadej bod A znovu." << std::endl;
+        return;
+    }
+
+    const Spawnable& item = palette[paletteIndex % palette.size()];
+    const glm::vec3 lift(0.0f, item.yOffset, 0.0f);
+    auto motion = std::make_shared<LineMotion>(a + lift, b + lift, MOVING_SPEED, static_cast<float>(glfwGetTime()), item.scale);
+    DrawableObject& object = scene.add(item.model, item.program, motion, item.texture);
+    object.setKind(ObjectKind::Moving).setLabel(item.name + " (pohyblivy)");
+    std::printf("Pohyblivy model \"%s\" (ID %u): A [%.2f, %.2f, %.2f] -> B [%.2f, %.2f, %.2f], delka %.2f m. Klikni na nej (rezim I)!\n",
+        item.name.c_str(), object.getId(), a.x, a.y, a.z, b.x, b.y, b.z, glm::distance(a, b));
+}
+
+// Highlight of the selected object: slightly bigger silhouette drawn where the stencil buffer does not hold its id
+void Application::drawSelection(float time)
+{
+    if (selectedId == 0) return;
+    Scene& scene = *scenes[activeScene];
+    const DrawableObject* object = scene.find(selectedId);
+    if (!object)
+    {
+        selectedId = 0;
+        return;
+    }
+    if (object->getKind() == ObjectKind::Background || object->getKind() == ObjectKind::Marker) return;
+    scene.drawOutline(selectedId, redProgram, time, OUTLINE_GROW);
+}
+
+void Application::printControls() const
+{
+    std::cout << "\n=== Interakce se scenou ===\n"
+        << "  TAB      kurzor / volny pohled (ve scenach s volnym pohledem; prave tlacitko = rozhlizeni)\n"
+        << "  I        rezim IDENTIFIKACE: klik = vyber objektu (ID ze stencil bufferu), klik na pohyblivy model = smazani\n"
+        << "  V        rezim VKLADANI: klik = vlozeni modelu do bodu pod kurzorem (unProject)\n"
+        << "  M        rezim POHYBLIVY MODEL: klik = bod A, klik = bod B, model se pohybuje po usecce A-B\n"
+        << "  N        dalsi model k vkladani    X / Delete  smazat vybrany objekt    C  zrusit bod A\n"
+        << "  Sceny s vkladanim: U ucebna, 3 les, T textury\n" << std::endl;
 }

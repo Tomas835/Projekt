@@ -1,6 +1,8 @@
 #pragma once
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -76,6 +78,45 @@ public:
     glm::mat4 matrix(float time) const override { return glm::scale(glm::mat4(1.0f), factor(time)); }
 private:
     std::function<glm::vec3(float)> factor;
+};
+
+// Movement of a model along the line segment A -> B described by the parametric equation of a line:
+//     X(t) = A + t * (B - A),   t in <0, 1>
+// t = 0 is the point A, t = 1 is the point B. The parameter grows with the time, so the model goes from A to B
+// and then back (t goes 0 -> 1 -> 0 ...). The model turns to the direction of the movement (it looks to +Z).
+class LineMotion : public Transform
+{
+public:
+    LineMotion(const glm::vec3& a, const glm::vec3& b, float speed, float startTime, float scale)
+        : a(a), b(b), speed(speed), startTime(startTime), scale(scale) {}
+
+    // parameter t in <0, 1> at the given time (triangle wave: 0 -> 1 -> 0 -> ...)
+    float parameter(float time) const
+    {
+        const float length = glm::length(b - a);
+        if (length < 1e-4f) return 0.0f;
+        const float u = std::fmod(std::max(0.0f, time - startTime) * speed / length, 2.0f);   // 0..2
+        return u <= 1.0f ? u : 2.0f - u;
+    }
+
+    glm::vec3 position(float time) const { return a + parameter(time) * (b - a); }
+
+    glm::mat4 matrix(float time) const override
+    {
+        const float length = glm::length(b - a);
+        const bool forward = length < 1e-4f || std::fmod(std::max(0.0f, time - startTime) * speed / length, 2.0f) <= 1.0f;
+        const glm::vec3 direction = forward ? (b - a) : (a - b);
+        const float yaw = std::atan2(direction.x, direction.z);   // rotation around Y that turns +Z to the direction
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), position(time));
+        m = glm::rotate(m, yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        return glm::scale(m, glm::vec3(scale));
+    }
+
+private:
+    glm::vec3 a, b;
+    float speed;       // meters per second
+    float startTime;   // time of the creation (t = 0 there)
+    float scale;
 };
 
 class TransformComposite : public Transform

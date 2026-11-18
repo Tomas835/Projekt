@@ -9,6 +9,14 @@
 #include "Transform.h"
 #include <vector>
 
+// What a click with the left mouse button does (keys I / V / M)
+enum class InteractionMode
+{
+    Select,   // I: identification - the id under the cursor is read from the stencil buffer
+    Place,    // V: unProject the cursor to the world and insert the chosen model there
+    Path      // M: two clicks (A, B) define the line along which the chosen model starts to move
+};
+
 class Application
 {
 public:
@@ -33,6 +41,22 @@ private:
     void updateClock();
     void applyLight(const Scene& scene, float time);   // time is needed for the moving light (firefly)
     void updateTour(float deltaTime);                  // automatic camera flight through the classroom (video)
+
+    // --- interaction with the 3D scene: picking (stencil buffer), unProject, inserting and moving models ---
+    bool keyTriggered(int key);                        // true once per key press
+    bool mouseLookAlways() const;                      // free look with the hidden cursor (cursor mode is off)
+    void applyCursorMode();
+    void toggleCursorMode();                           // TAB
+    void setMode(InteractionMode newMode);             // I / V / M
+    void cycleModel();                                 // N: next model of the scene palette
+    void cancelPath();                                 // C: forget the point A (and remove its marker)
+    void deleteSelected();                             // X / Delete
+    void handlePick();                                 // reads stencil + depth under the cursor after the scene is drawn
+    void pickSelect(Scene& scene, unsigned int index, const glm::vec3& world);
+    void pickPlace(Scene& scene, bool hit, const glm::vec3& world);
+    void pickPath(Scene& scene, bool hit, const glm::vec3& world);
+    void drawSelection(float time);                    // outline of the selected object
+    void printControls() const;
 
     bool broken;
     GLFWwindow* window;
@@ -78,4 +102,17 @@ private:
     double lastCursorX;
     double lastCursorY;
     double lastFrameTime;
+
+    // interaction state
+    InteractionMode mode = InteractionMode::Select;
+    bool cursorMode = false;          // TAB: visible cursor in the scenes with free look (the right button then looks around)
+    bool pickPending = false;         // the left button was pressed -> the pixel under the cursor is read after drawing
+    double pickX = 0.0, pickY = 0.0;  // cursor position of that click (window coordinates, origin top-left)
+    unsigned int selectedId = 0;      // id of the selected object (0 = nothing)
+    int paletteIndex = 0;             // chosen model of the scene palette (N)
+    bool hasPointA = false;           // M mode: the first point of the line is already chosen
+    glm::vec3 pointA = glm::vec3(0.0f);
+    unsigned int markerId = 0;        // id of the small ball marking the point A
+    int pathScene = -1;               // scene that contains the marker
+    int hits = 0;                     // deleted moving models
 };

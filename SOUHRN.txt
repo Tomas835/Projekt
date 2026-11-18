@@ -1,67 +1,10 @@
-ZPG - Textury, skybox a učebna EB408 (login vyl0034)
-=====================================================
+ZPG - Picking, unProject a pohyblivý model (vyl0034)
 
-Ovládání: T = scéna "Textury" (Shrek, Fiona, skybox), U = scéna "Učebna EB408"
-(aplikace v ní startuje), 1-9, 0 = původní scény. W/S/A/D pohyb, Q/E dolů/nahoru, myš = rozhlížení, P = automatická prohlídka učebny
-(průlet kamery pro video), R = správná/chybná změna velikosti okna, ESC = konec.
-
-Příprava: knihovna stb_image (jediný hlavičkový soubor) se neodevzdává - stb_image.h stáhnout z
-https://github.com/nothings/stb a vložit do Libraries\stb\stb_image.h (projekt na to při buildu upozorní).
-Modely a textury jsou ve složce models\ (post-build je zkopíruje vedle .exe).
-
-
-1a. Splněno - knihovna stb_image a funkční textura na modelu Shreka.
-    stb_image.cpp (STB_IMAGE_IMPLEMENTATION), Texture.h/.cpp: stbi_load -> glTexImage2D (RGBA8), obraz je
-    při načtení otočen svisle (stbi_set_flip_vertically_on_load), protože v OpenGL je počátek uv vlevo dole.
-    Generují se mipmapy, filtrování GL_LINEAR_MIPMAP_LINEAR (trilineární), GL_REPEAT.
-    ObjLoader.h/.cpp: vlastní načítání OBJ (v, vt, vn, f; polygony -> trojúhelníkový vějíř) do VBO
-    s rozložením pozice (3) + normála (3) + uv (2). Model.cpp: nový atribut location 3 = uv (2 složky).
-    Shadery: shaders/textured.vert předá uv, shaders/textured.frag čte barvu texture(textureUnit, uv).
-    DrawableObject::draw() navěsí texturu na texturovací jednotku 0 (glActiveTexture + glBindTexture)
-    a nastaví uniform sampler2D textureUnit = 0. Screen: vyl0034_1a.png (scéna T).
-
-1b. Splněno - více modelů s různými texturami.
-    Každý DrawableObject má vlastní (sdílený, půjčený) ukazatel na Texture, aplikace vlastní všechny textury
-    (Application::textures). Scéna T: Shrek (shrek.png), Fiona (fiona.png), kadibudka (toiled.jpg), dřevěná
-    podlaha (wooden_fence.jpg opakovaná 8x - uv > 1 + GL_REPEAT), druhý rotující Shrek kreslený shaderem bez
-    osvětlení. Osvětlené textury: shaders/textured_phong.frag = Phong, kde barva materiálu (ka = kd) je
-    texel. Jedna textura je sdílená více objekty (všechny židle a stoly v učebně). Screen: vyl0034_1b.png.
-
-1c. Splněno - skybox (cubemapa oblohy).
-    CubemapTexture.h/.cpp: 6 obrázků (posx, negx, posy, negy, posz, negz) do GL_TEXTURE_CUBE_MAP_POSITIVE_X + i,
-    GL_CLAMP_TO_EDGE + GL_TEXTURE_CUBE_MAP_SEAMLESS (bez švů). Skybox.h/.cpp: krychle skybox.obj se kreslí jako
-    první s vypnutým zápisem do hloubky (glDepthMask(GL_FALSE), glDepthFunc(GL_LEQUAL)).
-    shaders/skybox.vert: mat4(mat3(viewMatrix)) odstraní posun kamery (obloha je "nekonečně daleko", kamera se k ní
-    nepřiblíží), gl_Position = clip.xyww -> hloubka 1.0. shaders/skybox.frag: samplerCube se vzorkuje směrovým
-    vektorem (pozice vrcholu krychle). Scene::setSkybox(); obloha je ve scéně T i za okny učebny.
-    Screen: vyl0034_1c.png.
-
-2a. Splněno - model učebny EB408 doplněný o dveře a tabuli (+ stoly a židle).
-    Modely z LMS (.blend, Blender 5.2) jsem převedl do OBJ vlastním skriptem tools/blend2obj.py (čte formát
-    .blend, aplikuje transformace objektů, převádí osy Blenderu Z-nahoru na OpenGL Y-nahoru, jednotky metry).
-    Originály jsou v models/eb408/blend. Rozmístění (Application::createScenes, scéna "Ucebna EB408"):
-    dveře do otvoru v zadní stěně (x -3.5 .. -2.41, výška 2.38 m), tabule na dlouhé stěně naproti oknům
-    (stěna je mírně zkosená, proto je tabule natočená o -0.022 rad), 9 lavic ve 3 řadách po 2 židlích,
-    katedra s židlí. Osvětlení: bodové světlo pod stropem s útlumem 1 / (kc + kl d + kq d^2).
-    Screen: vyl0034_2a.png.
-
-2b. Splněno - další vhodné modely.
-    Shrek jako "vyučující" u tabule, Fiona u oken, rotující glóbus (model Země) na katedře a nástěnné hodiny,
-    které ukazují skutečný čas (shader clock.vert z minulého cvičení). Screen: vyl0034_2b.png.
-
-2c. Splněno - tabule s tématem ZPG.
-    Textura models/eb408/T_Whiteboard_ZPG.png (vytvořena z původní T_Whiteboard_BaseColor.png skriptem
-    tools/whiteboard.ps1 - kreslí do uv oblasti přední plochy tabule): Phongův osvětlovací model
-    I = Ia ka + Σ (Id kd (N·L) + Is ks (R·V)^h), nákres vektorů N, L, R, V, odražený vektor R = 2(N·L)N - L,
-    Blinnův vektor H, transformace normál (M^-1)^T a násobení matic gl_Position = P·V·M·v s maticí posunutí
-    v homogenních souřadnicích. Screen: vyl0034_2c.png.
-
-2d. Video - v učebně stisknout P: kamera automaticky proletí učebnou po uzavřené Catmull-Rom křivce přes
-    7 klíčových bodů (celkový pohled, tabule zblízka, pohled od katedry, dveře, okna se skyboxem, lavice;
-    Application::updateTour, Camera::lookAt). Záznam obrazovky (např. Xbox Game Bar Win+Alt+R nebo OBS)
-    nahrát na Discord.
-
-Změněné soubory: Application.h/.cpp, Model.h/.cpp, DrawableObject.h/.cpp, Scene.h/.cpp, Camera.h/.cpp,
-ukol.vcxproj(.filters), .gitignore. Nové soubory: ObjLoader.h/.cpp, Texture.h/.cpp, CubemapTexture.h/.cpp,
-Skybox.h/.cpp, stb_image.cpp, shaders/textured.vert, textured.frag, textured_phong.frag, skybox.vert,
-skybox.frag, models/ (shrek, skybox, textures, eb408), tools/ (převod .blend -> OBJ, textura tabule).
+1a. Splněno - Scene::add() přidělí každému objektu unikátní ID (1–255, kvůli 8 bitům stencil bufferu).
+1b. Splněno - Draw zapisuje ID do stencil bufferu (GL_REPLACE) a po kliku se přečte glReadPixels(GL_STENCIL_INDEX).
+2a. Splněno - Z depth bufferu se přečte hloubka pixelu a glm::unProject z ní spolu s pozicí kurzoru spočítá světový bod.
+2b. Splněno - V režimu V se do tohoto bodu vloží model z palety scény (klávesa N mění model).
+3a. Splněno - Dva kliky (A, B) vytvoří model pohybující se po přímce X(t) = A + t(B − A), t∈⟨0,1⟩, tam a zpět.
+3b. Splněno - Klik na pohyblivý model v režimu I jej smaže (zásah).
+3c. Splněno - Režimy se přepínají klávesami I (identifikace), V (vkládání), M (pohyblivý model).
+3d. Splněno - Interakce funguje v učebně EB408 i v lese s terénem, kde se objekty usazují podle výšky.

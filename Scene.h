@@ -3,8 +3,21 @@
 #include "Skybox.h"
 #include <glm/glm.hpp>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
+
+// A model that the user can insert into the scene (V mode) or send along a line (M mode).
+// yOffset lifts models whose origin is in the centre (ball) so that they stand on the clicked point.
+struct Spawnable
+{
+    std::string name;
+    Model* model;
+    ShaderProgram* program;
+    Texture* texture;
+    float scale;
+    float yOffset;
+};
 
 class Scene
 {
@@ -13,6 +26,17 @@ public:
 
     DrawableObject& add(Model* model, ShaderProgram* program, TransformPtr transform = nullptr, Texture* texture = nullptr);
     void draw(float time) const;   // skybox first (if the scene has one), then all objects
+
+    // --- Picking: every object has a unique id (1, 2, 3, ...), which is written into the stencil buffer ---
+    DrawableObject* find(unsigned int id);
+    bool remove(unsigned int id);                    // deletes the object, its id can be used again
+    bool hasFreeId() const;                          // is there an id (1..255) for another pickable object?
+    void drawOutline(unsigned int id, ShaderProgram* outlineProgram, float time, float grow) const;
+    size_t objectCount() const;
+
+    // Models the user can insert (V) or send along a line (M) in this scene; empty = the scene cannot be edited.
+    void addSpawnable(const Spawnable& item);
+    const std::vector<Spawnable>& getPalette() const;
 
     // Optional skybox (borrowed) - drawn behind everything else
     void setSkybox(Skybox* newSkybox);
@@ -43,8 +67,13 @@ public:
     bool isFreeLook() const;
 
 private:
+    unsigned int allocateId();
+
     std::string name;
     std::vector<DrawableObject> objects;
+    std::set<unsigned int> freeIds;                  // ids of deleted objects (reused first)
+    unsigned int nextId;                             // next never used id
+    std::vector<Spawnable> palette;
     Skybox* skybox;                                  // nullptr = no sky
 
     glm::vec3 cameraEye;
