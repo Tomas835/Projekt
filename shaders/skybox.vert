@@ -1,4 +1,5 @@
 #version 330 core
+// skybox.vert - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Skybox: the cube vertex position is used directly as the direction into the cube map.
 

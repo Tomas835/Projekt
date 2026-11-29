@@ -1,3 +1,11 @@
+/**
+ * @file Skybox.cpp
+ *
+ * @brief Skybox - unit cube with a cube map drawn behind the scene
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #include "Skybox.h"
 
 Skybox::Skybox(Model* cube, ShaderProgram* program, CubemapTexture* texture)

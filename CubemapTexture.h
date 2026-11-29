@@ -1,3 +1,11 @@
+/**
+ * @file CubemapTexture.h
+ *
+ * @brief Cube map texture for the skybox
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include <glad/gl.h>
 #include <string>

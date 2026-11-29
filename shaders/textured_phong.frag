@@ -1,4 +1,5 @@
 #version 330 core
+// textured_phong.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Phong lighting model where the material color (ka = kd) is taken from the texture:
 //   I = Ia * tex + att * (Id * tex * max(N.L, 0) + Is * ks * max(R.V, 0)^h)

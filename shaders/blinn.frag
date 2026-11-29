@@ -1,4 +1,5 @@
 #version 330 core
+// blinn.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Blinn-Phong - ambient + diffuse + specular computed with the half-vector H = normalize(L + V).
 

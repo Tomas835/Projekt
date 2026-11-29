@@ -1,4 +1,5 @@
 #version 330 core
+// lambert.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Lambert - ambient + diffuse term (Lambert's law: cosine of the angle between N and L).
 

@@ -1,4 +1,5 @@
 #version 330 core
+// skybox.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 in vec3 direction;
 

@@ -1,3 +1,11 @@
+/**
+ * @file DrawableObject.h
+ *
+ * @brief Drawable object = model + shader program + transformation (+ texture, id for picking)
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include "Model.h"
 #include "ShaderProgram.h"
@@ -12,7 +20,8 @@ enum class ObjectKind
     Background,   // ground / room: can be identified (and used for unProject), but not highlighted or deleted
     Placed,       // model inserted by the user (V mode)
     Moving,       // model moving along a line A -> B (M mode): a click on it deletes it
-    Marker        // small ball marking the first point A while the second point is being chosen
+    Marker,       // small ball marking the first point A while the second point is being chosen
+    ControlPoint  // control point of a Bezier curve: can be selected and moved (arrows), not deleted
 };
 
 class DrawableObject
@@ -39,6 +48,10 @@ public:
     ObjectKind getKind() const { return kind; }
     DrawableObject& setKind(ObjectKind newKind) { kind = newKind; return *this; }
 
+    // index of the light of the scene that belongs to this object (firefly) or -1; catching the object turns the light off
+    int getLightIndex() const { return lightIndex; }
+    DrawableObject& setLightIndex(int index) { lightIndex = index; return *this; }
+
     const std::string& getLabel() const { return label; }
     DrawableObject& setLabel(const std::string& newLabel) { label = newLabel; return *this; }
 
@@ -50,5 +63,6 @@ private:
 
     unsigned int id;
     ObjectKind kind;
+    int lightIndex = -1;
     std::string label;
 };

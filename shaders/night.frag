@@ -1,4 +1,5 @@
 #version 330 core
+// night.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Night scene: Phong lighting (Ia + Id + Is) with ONE point light (firefly / lantern).
 // The light is attenuated with the distance d from the source:

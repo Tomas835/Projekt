@@ -1,4 +1,5 @@
 #version 330 core
+// lit.vert - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 color;    // material (vertex) color

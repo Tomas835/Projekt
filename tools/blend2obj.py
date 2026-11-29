@@ -1,4 +1,6 @@
-﻿"""Convert meshes from a Blender 5.x .blend file into a Wavefront OBJ (positions, normals, uv).
+# blend2obj.py - author: Tomas Vyletal (vyl0034)
+# Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+"""Convert meshes from a Blender 5.x .blend file into a Wavefront OBJ (positions, normals, uv).
 Usage: python blend2obj.py input.blend output.obj [object-name-filter ...]
 Object transforms (loc / euler rot XYZ / scale, parent chain) are applied; Blender Z-up is converted to OpenGL Y-up."""
 import sys, os, math, struct

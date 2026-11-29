@@ -1,4 +1,6 @@
-﻿"""Minimal .blend reader (Blender 5.x, large header format) - enough to inspect meshes."""
+# blendparse.py - author: Tomas Vyletal (vyl0034)
+# Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+"""Minimal .blend reader (Blender 5.x, large header format) - enough to inspect meshes."""
 import struct, sys, compression.zstd as zstd
 
 

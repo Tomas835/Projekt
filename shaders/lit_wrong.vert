@@ -1,4 +1,5 @@
 #version 330 core
+// lit_wrong.vert - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // WRONG conversion of the normal from local to world space:
 // the normal is multiplied directly by the model matrix. With non-uniform scaling

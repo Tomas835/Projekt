@@ -1,4 +1,5 @@
 #version 330 core
+// constant.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Constant (ambient) model - only the ambient term, independent of the light and the normal.
 

@@ -1,158 +1,210 @@
-#pragma once
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
-#include <algorithm>
+/**
+ * @file ModelFactory.cpp
+ *
+ * @brief Functions that build the models (VBO + VAO) from the vertex arrays
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
+#include "ModelFactory.h"
+#include "ResourceIds.h"
+#include "ProceduralModels.h"
+#include "models/clock.h"
+#include "models/sphere.h"
+#include "models/vyl0034_logo.h"
 #include <cmath>
-#include <functional>
-#include <memory>
-#include <vector>
+#include <iterator>
 
-class Transform
+namespace ModelFactory
 {
-public:
-    virtual ~Transform() = default;
-    virtual glm::mat4 matrix(float time) const = 0;
-};
 
-using TransformPtr = std::shared_ptr<Transform>;
-
-
-class Translate : public Transform
+Model* makeModel(std::vector<float> data)
 {
-public:
-    explicit Translate(const glm::vec3& offset) : offset(offset) {}
-    glm::mat4 matrix(float) const override { return glm::translate(glm::mat4(1.0f), offset); }
-private:
-    glm::vec3 offset;
-};
+    Model* model = new Model(data.data(), static_cast<int>(data.size()));
+    return model;
+}
 
-class Rotate : public Transform
+void addTriangle(std::vector<float>& data,
+    float x1, float y1, float z1,
+    float x2, float y2, float z2,
+    float x3, float y3, float z3,
+    float r, float g, float b)
 {
-public:
-    Rotate(float angle, const glm::vec3& axis) : angle(angle), axis(axis) {}
-    glm::mat4 matrix(float) const override { return glm::rotate(glm::mat4(1.0f), angle, axis); }
-private:
-    float angle;
-    glm::vec3 axis;
-};
+    const float v[] = {
+        x1,y1,z1,r,g,b, x2,y2,z2,r,g,b, x3,y3,z3,r,g,b
+    };
+    data.insert(data.end(), std::begin(v), std::end(v));
+}
 
-class Scale : public Transform
+// Square made of two triangles; the fourth vertex (top left) is yellow (exercise 2)
+Model* createSquareModel()
 {
-public:
-    explicit Scale(const glm::vec3& factor) : factor(factor) {}
-    explicit Scale(float factor) : factor(factor, factor, factor) {}
-    glm::mat4 matrix(float) const override { return glm::scale(glm::mat4(1.0f), factor); }
-private:
-    glm::vec3 factor;
-};
+    const float data[] = {
+        // position             color
+        -0.5f, -0.5f, 0.0f,     1.0f, 0.0f, 0.0f,   // bottom left  - red
+         0.5f, -0.5f, 0.0f,     0.0f, 1.0f, 0.0f,   // bottom right - green
+         0.5f,  0.5f, 0.0f,     0.0f, 0.0f, 1.0f,   // top right    - blue
+        -0.5f, -0.5f, 0.0f,     1.0f, 0.0f, 0.0f,
+         0.5f,  0.5f, 0.0f,     0.0f, 0.0f, 1.0f,
+        -0.5f,  0.5f, 0.0f,     1.0f, 1.0f, 0.0f,   // top left     - yellow (4th vertex)
+    };
+    return new Model(data, static_cast<int>(sizeof(data) / sizeof(float)));
+}
 
-
-class DynamicRotate : public Transform
+Model* createTriangleModel()
 {
-public:
-    DynamicRotate(const glm::vec3& axis, float speed, float phase = 0.0f)
-        : axis(axis), speed(speed), phase(phase) {}
-    glm::mat4 matrix(float time) const override
+    std::vector<float> d;
+    addTriangle(d, 0.0f, 0.55f, 0.0f, -0.5f, -0.45f, 0.0f, 0.5f, -0.45f, 0.0f,
+        0.95f, 0.25f, 0.10f);
+    return makeModel(d);
+}
+
+
+
+Model* createClockModel()
+{
+    std::vector<float> data(clockModel, clockModel + sizeof(clockModel) / sizeof(float));
+    for (size_t i = 0; i + 8 < data.size(); i += 9)
     {
-        return glm::rotate(glm::mat4(1.0f), phase + speed * time, axis);
-    }
-private:
-    glm::vec3 axis;
-    float speed;
-    float phase;
-};
-
-class DynamicTranslate : public Transform
-{
-public:
-    explicit DynamicTranslate(std::function<glm::vec3(float)> offset) : offset(std::move(offset)) {}
-    glm::mat4 matrix(float time) const override { return glm::translate(glm::mat4(1.0f), offset(time)); }
-private:
-    std::function<glm::vec3(float)> offset;
-};
-
-class DynamicScale : public Transform
-{
-public:
-    explicit DynamicScale(std::function<glm::vec3(float)> factor) : factor(std::move(factor)) {}
-    glm::mat4 matrix(float time) const override { return glm::scale(glm::mat4(1.0f), factor(time)); }
-private:
-    std::function<glm::vec3(float)> factor;
-};
-
-// Movement of a model along the line segment A -> B described by the parametric equation of a line:
-//     X(t) = A + t * (B - A),   t in <0, 1>
-// t = 0 is the point A, t = 1 is the point B. The parameter grows with the time, so the model goes from A to B
-// and then back (t goes 0 -> 1 -> 0 ...). The model turns to the direction of the movement (it looks to +Z).
-class LineMotion : public Transform
-{
-public:
-    LineMotion(const glm::vec3& a, const glm::vec3& b, float speed, float startTime, float scale)
-        : a(a), b(b), speed(speed), startTime(startTime), scale(scale) {}
-
-    // parameter t in <0, 1> at the given time (triangle wave: 0 -> 1 -> 0 -> ...)
-    float parameter(float time) const
-    {
-        const float length = glm::length(b - a);
-        if (length < 1e-4f) return 0.0f;
-        const float u = std::fmod(std::max(0.0f, time - startTime) * speed / length, 2.0f);   // 0..2
-        return u <= 1.0f ? u : 2.0f - u;
+        data[i] = -data[i];
+        data[i + 3] = -data[i + 3];
     }
 
-    glm::vec3 position(float time) const { return a + parameter(time) * (b - a); }
-
-    glm::mat4 matrix(float time) const override
+    const int seg = 48;
+    const float radius = 0.93f, z = -0.012f;
+    const float color[3] = { 0.95f, 0.92f, 0.80f };
+    auto addVertex = [&](float x, float y) {
+        data.insert(data.end(), { x, y, z, 0.0f, 0.0f, -1.0f, color[0], color[1], color[2] });
+        };
+    for (int i = 0; i < seg; ++i)
     {
-        const float length = glm::length(b - a);
-        const bool forward = length < 1e-4f || std::fmod(std::max(0.0f, time - startTime) * speed / length, 2.0f) <= 1.0f;
-        const glm::vec3 direction = forward ? (b - a) : (a - b);
-        const float yaw = std::atan2(direction.x, direction.z);   // rotation around Y that turns +Z to the direction
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), position(time));
-        m = glm::rotate(m, yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-        return glm::scale(m, glm::vec3(scale));
+        const float a0 = 2.0f * PI * i / seg, a1 = 2.0f * PI * (i + 1) / seg;
+        addVertex(0.0f, 0.0f);
+        addVertex(radius * std::cos(a0), radius * std::sin(a0));
+        addVertex(radius * std::cos(a1), radius * std::sin(a1));
     }
+    return new Model(data.data(), static_cast<int>(data.size()), 9, 6);
+}
 
-private:
-    glm::vec3 a, b;
-    float speed;       // meters per second
-    float startTime;   // time of the creation (t = 0 there)
-    float scale;
-};
-
-class TransformComposite : public Transform
+// sphere.h stores position + normal (6 floats); lighting needs position + color + normal (9 floats)
+Model* createLitSphere(const glm::vec3& color)
 {
-public:
-    TransformComposite& add(TransformPtr child)
+    const int count = static_cast<int>(sizeof(sphere) / sizeof(float));
+    std::vector<float> data;
+    data.reserve(count / 6 * 9);
+    for (int i = 0; i + 5 < count; i += 6)
     {
-        children.push_back(std::move(child));
-        return *this;
+        data.insert(data.end(), { sphere[i], sphere[i + 1], sphere[i + 2],
+            color.r, color.g, color.b,
+            sphere[i + 3], sphere[i + 4], sphere[i + 5] });
     }
+    return new Model(data.data(), static_cast<int>(data.size()), 9, 3, 6);
+}
 
-    void clear() { children.clear(); }
-
-    void swap(size_t a, size_t b)
-    {
-        if (a < children.size() && b < children.size())
-            std::swap(children[a], children[b]);
-    }
-
-    glm::mat4 matrix(float time) const override
-    {
-        glm::mat4 result(1.0f);
-        for (const TransformPtr& child : children)
-            result *= child->matrix(time);
-        return result;
-    }
-
-private:
-    std::vector<TransformPtr> children;
-};
-
-using CompositePtr = std::shared_ptr<TransformComposite>;
-
-inline CompositePtr makeComposite(std::initializer_list<TransformPtr> parts)
+Model* createSignatureModel()
 {
-    auto composite = std::make_shared<TransformComposite>();
-    for (const TransformPtr& part : parts) composite->add(part);
-    return composite;
+    return new Model(vyl0034_logo, static_cast<int>(sizeof(vyl0034_logo) / sizeof(float)));
+}
+
+// Horizontal square [-1, 1] x [-1, 1] in the plane y = 0 with the normal +Y and uv coordinates 0..tiles.
+// uv > 1 together with GL_REPEAT repeats the texture (e.g. wooden boards on the ground).
+Model* createTexturedPlane(float tiles)
+{
+    const float t = tiles;
+    const float data[] = {
+        // position          normal            uv
+        -1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,
+         1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  t,    0.0f,
+         1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  t,    t,
+        -1.0f, 0.0f,  1.0f,  0.0f, 1.0f, 0.0f,  0.0f, 0.0f,
+         1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  t,    t,
+        -1.0f, 0.0f, -1.0f,  0.0f, 1.0f, 0.0f,  0.0f, t,
+    };
+    return new Model(data, static_cast<int>(sizeof(data) / sizeof(float)), 8, -1, 3, 6);
+}
+}
+
+namespace
+{
+    // Box (center, size) with a simple baked shading: the top is the brightest, the bottom the darkest,
+    // so the box looks 3D even with the unlit vertex color shader. 6 floats per vertex (position, color).
+    void addBox(std::vector<float>& d, const glm::vec3& c, const glm::vec3& size, const glm::vec3& color)
+    {
+        const glm::vec3 h = size * 0.5f;
+        const glm::vec3 v[8] = {
+            c + glm::vec3(-h.x, -h.y, -h.z), c + glm::vec3(h.x, -h.y, -h.z), c + glm::vec3(h.x, h.y, -h.z), c + glm::vec3(-h.x, h.y, -h.z),
+            c + glm::vec3(-h.x, -h.y,  h.z), c + glm::vec3(h.x, -h.y,  h.z), c + glm::vec3(h.x, h.y,  h.z), c + glm::vec3(-h.x, h.y,  h.z) };
+        // faces: 4 corners + brightness
+        const int faces[6][4] = { {4, 5, 6, 7}, {1, 0, 3, 2}, {5, 1, 2, 6}, {0, 4, 7, 3}, {7, 6, 2, 3}, {0, 1, 5, 4} };
+        const float shade[6] = { 0.85f, 0.7f, 0.75f, 0.65f, 1.0f, 0.45f };   // +Z, -Z, +X, -X, top, bottom
+        for (int f = 0; f < 6; ++f)
+        {
+            const glm::vec3 col = color * shade[f];
+            const int order[6] = { 0, 1, 2, 0, 2, 3 };
+            for (int k : order)
+            {
+                const glm::vec3& p = v[faces[f][k]];
+                d.insert(d.end(), { p.x, p.y, p.z, col.r, col.g, col.b });
+            }
+        }
+    }
+}
+
+namespace ModelFactory
+{
+Model* createBoxModel(const glm::vec3& color)
+{
+    std::vector<float> d;
+    addBox(d, glm::vec3(0.0f), glm::vec3(1.0f), color);   // unit cube, the size is given by the scale of the instance
+    return makeModel(d);
+}
+
+Model* createGrassModel()
+{
+    // a tuft of 5 thin blades, dark at the bottom and light at the top
+    std::vector<float> d;
+    const glm::vec3 bottom(0.10f, 0.32f, 0.08f), top(0.50f, 0.78f, 0.28f);
+    for (int i = 0; i < 5; ++i)
+    {
+        const float angle = 2.0f * PI * i / 5.0f;
+        const glm::vec3 side(std::cos(angle) * 0.03f, 0.0f, std::sin(angle) * 0.03f);
+        const glm::vec3 base(std::cos(angle + 1.0f) * 0.06f, 0.0f, std::sin(angle + 1.0f) * 0.06f);
+        const glm::vec3 tip = base * 2.5f + glm::vec3(0.0f, 0.35f + 0.05f * (i % 3), 0.0f);
+        const glm::vec3 a = base - side, b = base + side;
+        d.insert(d.end(), { a.x, a.y, a.z, bottom.r, bottom.g, bottom.b,
+                            b.x, b.y, b.z, bottom.r, bottom.g, bottom.b,
+                            tip.x, tip.y, tip.z, top.r, top.g, top.b });
+    }
+    return makeModel(d);
+}
+
+Model* createLocomotiveModel()
+{
+    // front of the locomotive = +Z (the direction of the movement), wheels stand on y = 0
+    std::vector<float> d;
+    const glm::vec3 red(0.75f, 0.12f, 0.10f), black(0.12f, 0.12f, 0.14f), gold(0.85f, 0.65f, 0.20f);
+    addBox(d, glm::vec3(0.0f, 0.42f, 0.0f), glm::vec3(1.3f, 0.25f, 2.8f), black);       // chassis
+    addBox(d, glm::vec3(0.0f, 0.90f, 0.45f), glm::vec3(0.95f, 0.75f, 1.6f), red);       // boiler
+    addBox(d, glm::vec3(0.0f, 1.10f, -0.75f), glm::vec3(1.25f, 1.15f, 1.1f), red);      // cab
+    addBox(d, glm::vec3(0.0f, 1.72f, -0.75f), glm::vec3(1.4f, 0.1f, 1.3f), black);      // roof
+    addBox(d, glm::vec3(0.0f, 1.50f, 0.95f), glm::vec3(0.25f, 0.55f, 0.25f), black);    // chimney
+    addBox(d, glm::vec3(0.0f, 0.90f, 1.27f), glm::vec3(0.5f, 0.5f, 0.05f), gold);       // front plate
+    for (float z : { -0.9f, 0.0f, 0.9f })
+        for (float x : { -0.62f, 0.62f })
+            addBox(d, glm::vec3(x, 0.28f, z), glm::vec3(0.12f, 0.56f, 0.56f), black);   // wheels
+    return makeModel(d);
+}
+
+Model* createWagonModel(const glm::vec3& color)
+{
+    std::vector<float> d;
+    const glm::vec3 black(0.12f, 0.12f, 0.14f);
+    addBox(d, glm::vec3(0.0f, 0.42f, 0.0f), glm::vec3(1.3f, 0.25f, 2.6f), black);
+    addBox(d, glm::vec3(0.0f, 1.05f, 0.0f), glm::vec3(1.25f, 1.0f, 2.5f), color);
+    addBox(d, glm::vec3(0.0f, 1.60f, 0.0f), glm::vec3(1.35f, 0.1f, 2.6f), color * 0.6f);
+    for (float z : { -0.8f, 0.8f })
+        for (float x : { -0.62f, 0.62f })
+            addBox(d, glm::vec3(x, 0.28f, z), glm::vec3(0.12f, 0.56f, 0.56f), black);
+    return makeModel(d);
+}
 }

@@ -1,3 +1,11 @@
+/**
+ * @file Texture.h
+ *
+ * @brief 2D texture loaded with stb_image
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include <glad/gl.h>
 #include <string>

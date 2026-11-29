@@ -1,3 +1,11 @@
+/**
+ * @file ShaderProgram.h
+ *
+ * @brief Shader program - compiles shaders, sets uniform variables, camera observer
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include <glad/gl.h>
 #define GLFW_INCLUDE_NONE

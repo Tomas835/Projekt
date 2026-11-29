@@ -1,4 +1,6 @@
-﻿param([string]$src, [string]$dst)
+﻿# whiteboard.ps1 - author: Tomas Vyletal (vyl0034)
+# Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+param([string]$src, [string]$dst)
 Add-Type -AssemblyName System.Drawing
 
 $img = [System.Drawing.Image]::FromFile($src)

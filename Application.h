@@ -1,3 +1,11 @@
+/**
+ * @file Application.h
+ *
+ * @brief Application - window, input, shaders, models, scenes and the render loop
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include "Camera.h"
 #include "CubemapTexture.h"
@@ -5,6 +13,7 @@
 #include "Scene.h"
 #include "ShaderProgram.h"
 #include "Skybox.h"
+#include "Terrain.h"
 #include "Texture.h"
 #include "Transform.h"
 #include <vector>
@@ -35,12 +44,26 @@ public:
     void onFramebufferResized(int width, int height);
 
 private:
+    // one method per scene (ApplicationScenes.cpp)
+    void createTriangleScene();       // 1: triangle + square, order of the transformations (SPACE)
+    void createBallScene();           // 2
+    void createForestScene();         // 3: forest on the terrain, clocks
+    void createLoginScene();          // 4: own login
+    void createSolarSystemScene();    // 5: Sun, planets, Moon, rockets
+    void createSpheresScene();        // 6: four spheres - constant / Lambert / Phong / Blinn
+    void createClockScene();          // 7
+    void createNormalsScene();        // 8: wrong / correct normal conversion
+    void createFarSideScene();        // 9: highlight on the far side
+    void createNightForestScene();    // 0: night forest with one firefly
+    void createTexturesScene();       // T: textures + skybox
+    void createGameScene();           // G: night forest game with more lights
+    void createClassroomScene();      // U: classroom EB408
+
     void processInput();
     void setScene(int index);
     void updateTitle();
     void updateClock();
     void applyLight(const Scene& scene, float time);   // time is needed for the moving light (firefly)
-    void updateTour(float deltaTime);                  // automatic camera flight through the classroom (video)
 
     // --- interaction with the 3D scene: picking (stencil buffer), unProject, inserting and moving models ---
     bool keyTriggered(int key);                        // true once per key press
@@ -57,6 +80,12 @@ private:
     void pickPath(Scene& scene, bool hit, const glm::vec3& world);
     void drawSelection(float time);                    // outline of the selected object
     void printControls() const;
+
+    // --- more lights: point, directional, spot (flashlight of the player) ---
+    void applyLights(const Scene& scene, float time);  // sends all enabled lights of the scene to the multi-light shaders
+    void toggleLight(const char* tag, const char* name);   // F: flashlight, L: moon
+    void cycleSpotMode();                              // B: falloff of the spot light cone
+    void drawCrosshair();                              // crosshair in the centre (free look scenes with a crosshair)
 
     bool broken;
     GLFWwindow* window;
@@ -76,17 +105,20 @@ private:
     ShaderProgram* texturedPhongProgram;     // Phong, material color from the texture
     ShaderProgram* skyboxProgram;            // cube map sky
     std::vector<ShaderProgram*> litPrograms; // all programs that use lighting (receive the light uniforms)
+    // multi-light Phong (lights.frag / textured_lights.frag): up to 16 lights of the scene, different materials
+    ShaderProgram* lightsMatteProgram = nullptr;         // vertex color, matte (ground, bushes)
+    ShaderProgram* lightsTreeProgram = nullptr;          // vertex color, slightly shinier (trees, lamp post)
+    ShaderProgram* texturedLightsProgram = nullptr;      // texture, matte (grass terrain)
+    ShaderProgram* texturedLightsShinyProgram = nullptr; // texture, shinier (Shrek, Fiona, furniture)
+    std::vector<ShaderProgram*> multiLightPrograms;
     std::vector<Model*> models;
     std::vector<Texture*> textures;          // 2D textures (shared by the objects, owned by the Application)
     CubemapTexture* skyboxTexture;
     Skybox* skybox;
     std::vector<Scene*> scenes;
     int activeScene;
-    int classroomScene;               // index of the EB408 scene (U key; automatic tour is available only there)
+    int classroomScene;               // index of the EB408 scene (U key)
     int texturesScene;                // index of the texture scene (T key)
-
-    bool tourActive;                  // P key: automatic camera flight through the classroom
-    float tourTime;
 
     CompositePtr triangleTransform;
     bool translateFirst;
@@ -96,6 +128,7 @@ private:
     int framebufferHeight;
 
     Camera camera;
+    Terrain terrain;                  // heights of the terrain (forest, game)
     bool lookActive;
     float moveSpeed;
     bool firstMouse;
@@ -115,4 +148,12 @@ private:
     unsigned int markerId = 0;        // id of the small ball marking the point A
     int pathScene = -1;               // scene that contains the marker
     int hits = 0;                     // deleted moving models
+
+    // night forest game (G key): catch the fireflies
+    int gameScene = -1;               // index of the game scene
+    int spotMode = 2;                 // B: 0 hard edge, 1 linear, 2 smoothstep, 3 cos^n
+    int firefliesCaught = 0;
+    int firefliesTotal = 0;
+    double gameStartTime = -1.0;      // time of the first visit of the game scene
+    double gameFinishTime = -1.0;     // time when the last firefly was caught
 };

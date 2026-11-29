@@ -1,4 +1,5 @@
 #version 330 core
+// phong.frag - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Phong - ambient + diffuse + specular term (reflected vector R = reflect(-L, N)).
 

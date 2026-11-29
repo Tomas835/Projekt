@@ -1,4 +1,5 @@
 #version 330 core
+// textured.vert - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 // Vertex shader for textured models (OBJ): position, normal and texture coordinates.
 

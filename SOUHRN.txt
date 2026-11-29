@@ -1,10 +1,38 @@
-ZPG - Picking, unProject a pohyblivý model (vyl0034)
+/**
+ * @file InstancedObject.cpp
+ *
+ * @brief Many copies of one model drawn with a single draw call (instancing)
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
+#include "InstancedObject.h"
 
-1a. Splněno - Scene::add() přidělí každému objektu unikátní ID (1–255, kvůli 8 bitům stencil bufferu).
-1b. Splněno - Draw zapisuje ID do stencil bufferu (GL_REPLACE) a po kliku se přečte glReadPixels(GL_STENCIL_INDEX).
-2a. Splněno - Z depth bufferu se přečte hloubka pixelu a glm::unProject z ní spolu s pozicí kurzoru spočítá světový bod.
-2b. Splněno - V režimu V se do tohoto bodu vloží model z palety scény (klávesa N mění model).
-3a. Splněno - Dva kliky (A, B) vytvoří model pohybující se po přímce X(t) = A + t(B − A), t∈⟨0,1⟩, tam a zpět.
-3b. Splněno - Klik na pohyblivý model v režimu I jej smaže (zásah).
-3c. Splněno - Režimy se přepínají klávesami I (identifikace), V (vkládání), M (pohyblivý model).
-3d. Splněno - Interakce funguje v učebně EB408 i v lese s terénem, kde se objekty usazují podle výšky.
+InstancedObject::InstancedObject(Model* model, ShaderProgram* program)
+    : model(model), program(program), vbo(0), count(0) {}
+
+InstancedObject::~InstancedObject()
+{
+    if (vbo != 0)
+        glDeleteBuffers(1, &vbo);
+}
+
+void InstancedObject::setMatrices(const std::vector<glm::mat4>& matrices)
+{
+    const bool first = (vbo == 0);
+    if (first) glGenBuffers(1, &vbo);
+
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, matrices.size() * sizeof(glm::mat4), matrices.data(), GL_DYNAMIC_DRAW);
+    if (first) model->setInstanceBuffer(vbo);    // the VAO remembers the buffer, later uploads only change the data
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    count = static_cast<int>(matrices.size());
+}
+
+void InstancedObject::draw() const
+{
+    if (count == 0) return;
+    program->use();
+    program->setUniform("modelMatrix", glm::mat4(1.0f));   // every instance has its own matrix in the VBO
+    model->drawInstanced(count);
+}

@@ -1,3 +1,11 @@
+/**
+ * @file ShaderProgram.cpp
+ *
+ * @brief Shader program - compiles shaders, sets uniform variables, camera observer
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #include "ShaderProgram.h"
 #include "Camera.h"
 #include <fstream>
@@ -11,7 +19,7 @@ GLuint ShaderProgram::compile(GLenum type, const char* file)
     std::ifstream f(file);
     if (!f.is_open())
     {
-        std::cout << "Nelze otevrit " << file << std::endl;
+        std::cout << "Cannot open " << file << std::endl;
         std::exit(1);
     }
 
@@ -30,7 +38,7 @@ GLuint ShaderProgram::compile(GLenum type, const char* file)
     {
         char log[2048] = {};
         glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        std::cout << "Chyba v shaderu " << file << ":\n" << log << std::endl;
+        std::cout << "Shader compile error in " << file << ":\n" << log << std::endl;
         glDeleteShader(shader);
         std::exit(1);
     }
@@ -53,7 +61,7 @@ ShaderProgram::ShaderProgram(const char* vertexFile, const char* fragmentFile)
     {
         char log[2048] = {};
         glGetProgramInfoLog(id, sizeof(log), nullptr, log);
-        std::cout << "Chyba pri linkovani shader programu:\n" << log << std::endl;
+        std::cout << "Shader program link error:\n" << log << std::endl;
         std::exit(1);
     }
 
@@ -76,7 +84,7 @@ GLint ShaderProgram::uniformLocation(const char* name) const
 {
     GLint location = glGetUniformLocation(id, name);
     if (location == -1)
-        std::cerr << "Uniformni promenna '" << name << "' nebyla v shader programu nalezena.\n";
+        std::cerr << "Uniform variable '" << name << "' was not found in the shader program.\n";
     return location;
 }
 

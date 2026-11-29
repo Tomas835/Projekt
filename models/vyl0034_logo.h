@@ -1,3 +1,12 @@
+/**
+ * @file vyl0034_logo.h
+ *
+ * @brief 3D model of the login vyl0034 (position, color) - used as a signature in the scenes
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note The model was generated with AI and exported by a Blender script.
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 // Logo exported from Untitled.blend source: VYL0034, Arial, extrude 0.15, bevel 0.01.
 #pragma once
 

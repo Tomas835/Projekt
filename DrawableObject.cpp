@@ -1,8 +1,16 @@
+/**
+ * @file DrawableObject.cpp
+ *
+ * @brief Drawable object = model + shader program + transformation (+ texture, id for picking)
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #include "DrawableObject.h"
 
 DrawableObject::DrawableObject(Model* model, ShaderProgram* program, TransformPtr transform, Texture* texture)
     : model(model), program(program), transform(std::move(transform)), texture(texture),
-    id(0), kind(ObjectKind::Scenery), label("objekt") {}
+    id(0), kind(ObjectKind::Scenery), label("object") {}
 
 void DrawableObject::setTransform(TransformPtr newTransform)
 {

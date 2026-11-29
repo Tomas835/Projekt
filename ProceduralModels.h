@@ -1,3 +1,11 @@
+/**
+ * @file ProceduralModels.h
+ *
+ * @brief Procedurally generated models (trees, bushes, ground, rocket)
+ *
+ * @author Tomas Vyletal (vyl0034)
+ * @note Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
+ **/
 #pragma once
 #include <glm/glm.hpp>
 #include <cmath>

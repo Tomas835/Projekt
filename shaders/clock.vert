@@ -1,20 +1,21 @@
 #version 330 core
+// clock.vert - author: Tomas Vyletal (vyl0034). Parts of this file were generated or edited with AI assistance (Claude, Anthropic).
 
 layout(location = 0) in vec3 position;
-layout(location = 1) in vec3 color;   // barva vrcholu zaroven urcuje, o jakou cast hodin jde
+layout(location = 1) in vec3 color;   // the vertex color also tells which part of the clock it is
 
 uniform mat4 modelMatrix = mat4(1.0);
 uniform mat4 viewMatrix = mat4(1.0);
 uniform mat4 projectionMatrix = mat4(1.0);
 
-// Cas ve vterinach od pulnoci (nastavuje aplikace).
+// Time in seconds since midnight (set by the application).
 uniform float clockSeconds = 0.0;
 
 out vec3 vColor;
 
 const float TWO_PI = 6.28318530718;
 
-// Rotace bodu kolem osy Z (stred hodin je v pocatku modelu).
+// Rotation of a point around the Z axis (the centre of the clock is in the model origin).
 vec3 rotateZ(vec3 p, float angle)
 {
     float c = cos(angle);
@@ -32,11 +33,11 @@ void main()
     vec3 p = position;
     vec3 outColor = color;
 
-    // Rozliseni casti hodin podle barvy vrcholu:
-    //   cervena = vterinova rucicka, zelena = minutova rucicka, modra = hodinova rucicka,
-    //   ostatni (cerna, bila, zluta, smetanova) se neotaci.
-    // Hodiny se divame zepredu (z -Z, osa X je na obrazovce vlevo), kladna rotace kolem +Z
-    // proto jde po smeru hodinovych rucicek.
+    // The parts of the clock are recognized by the vertex color:
+    //   red = second hand, green = minute hand, blue = hour hand,
+    //   the rest (black, white, yellow, cream) does not rotate.
+    // The clock is seen from the front (from -Z, the X axis points left on the screen), so a positive
+    // rotation around +Z goes clockwise.
     if (isColor(color, vec3(1.0, 0.0, 0.0)))
     {
         p = rotateZ(p, TWO_PI * mod(clockSeconds, 60.0) / 60.0);
